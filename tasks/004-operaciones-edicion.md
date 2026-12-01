@@ -1,6 +1,6 @@
 # 004 — Operaciones de edición
 
-**Estado:** pendiente
+**Estado:** aprobado
 **Modelo asignado:** haiku
 **Historial:** —
 
@@ -51,3 +51,8 @@ export function editErrorMessage(e: EditError): string;
 ## Fuera de alcance
 
 - No toques disco, git ni comentarios. No reanclas aquí (eso lo hace el turno del agente).
+
+## Reporte y revisión
+
+- worker-haiku: PASS, rama `task/004-operaciones-edicion` @ faec467; 20 casos, 163 pruebas en total.
+- Líder: aprobado.

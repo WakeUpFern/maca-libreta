@@ -1,6 +1,6 @@
 # 018 — Acciones de comentario sin carreras
 
-**Estado:** aprobado
+**Estado:** integrado (2601281)
 **Modelo asignado:** haiku
 **Historial:** —
 

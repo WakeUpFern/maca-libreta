@@ -82,6 +82,8 @@ tests/
 
 **Dependencias previstas:** `next`, `react`, `ai` (Vercel AI SDK) y sus providers (`@ai-sdk/openai-compatible` para Ollama y cualquier API compatible con OpenAI, `@ai-sdk/anthropic` opcional), `zod`, `simple-git`, `@codemirror/*`, `diff`, `isomorphic-dompurify`, `tailwindcss`, `vitest`, `@playwright/test`. Las versiones se fijan en `package.json` al iniciar la fase 2 con la estable de ese momento.
 
+**Interfaz:** fuentes Manrope y DM Mono como paquetes `@fontsource` (la guía de FEBAcode pide no depender de un servicio externo), iconos `lucide-react`, componentes en `src/app/(ui)/components/` con los nombres de la guía. E2E con `@playwright/test` (`pnpm e2e`).
+
 **Regla de import:** una prueba (o regla de lint) falla si algún archivo de `src/core/` importa `next`, `react` o `@/app`.
 
 ## 3. Repo de notas en disco

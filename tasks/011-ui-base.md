@@ -1,6 +1,6 @@
 # 011 — Interfaz base: marco, lista de notas y editor
 
-**Estado:** pendiente
+**Estado:** aprobado
 **Modelo asignado:** sonnet
 **Historial:** —
 
@@ -33,3 +33,8 @@ Construir el marco de la app con la guía de FEBAcode, la lista de notas (crear,
 ## Fuera de alcance
 
 - Comentarios, dibujos, historial, selector de modelo (tickets 012–015).
+
+## Reporte y revisión
+
+- worker-sonnet: PASS, rama `task/011-ui-base` @ 04f6056; 262 pruebas, 3 e2e, capturas a 390/1024/1280/1440 sin scroll horizontal.
+- Líder: aprobado tras revisar capturas. Se acepta `@fontsource` en lugar de `next/font/google` (la guía pide fuentes como paquetes).

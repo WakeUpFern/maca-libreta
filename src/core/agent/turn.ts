@@ -1,12 +1,13 @@
-import { isStepCount, type LanguageModel, type LanguageModelUsage, streamText } from "ai";
+import { APICallError, isStepCount, RetryError, type LanguageModel, type LanguageModelUsage, streamText } from "ai";
 import { parseCommentsFile, serializeCommentsFile } from "../comments-store";
 import { parseDrawingsFile, serializeDrawingsFile } from "../drawings-store";
 import { generationSettings, modelKey } from "../generation";
 import { log, redact } from "../log";
 import { newUlid, parseMetaFile } from "../meta-file";
 import { AI_EMAIL, type FileChange, type NotesRepo, RepoError, sha256 } from "../notes-repo";
+import type { RateWaitSink } from "../rate-limit";
 import { InvalidPathError, metaDirOf, normalizeNotePath } from "../paths";
-import { type AppConfig, type ModelRef, NoteSettings, type Usage } from "../schemas";
+import { type AppConfig, type ModelRef, type ProviderConfig, NoteSettings, type Usage } from "../schemas";
 import type { ToolMode, TurnEvent, TurnInput, TurnStatus } from "./events";
 import { actionMessage, systemPrompt } from "./prompts";
 import { buildTools, type TurnState, withoutSvg } from "./tools";
@@ -32,8 +33,26 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function describeError(error: unknown): { code: string; message: string } {
+function apiCallErrorOf(error: unknown): APICallError | null {
+  if (APICallError.isInstance(error)) return error;
+  if (RetryError.isInstance(error) && APICallError.isInstance(error.lastError)) return error.lastError;
+  return null;
+}
+
+function describeApiError(error: APICallError, provider: ProviderConfig | undefined, name: string): { code: string; message: string } {
+  if (error.statusCode === 429) {
+    const nvidia = provider !== undefined && provider.kind !== "anthropic" && /(^|\.)nvidia\.com$/i.test(new URL(provider.baseURL).hostname);
+    const hint = nvidia ? " Las cuentas gratis de NVIDIA NIM permiten 40 por minuto." : "";
+    return { code: "rate_limited", message: `${name} limitó las peticiones (429). Espera un minuto y vuelve a intentar.${hint}` };
+  }
+  const short = Array.from(error.message.replace(/\s+/g, " ").trim()).slice(0, 200).join("");
+  return { code: "provider_error", message: `${name} respondió ${error.statusCode ?? "con un error"}: ${short}` };
+}
+
+function describeError(error: unknown, provider?: ProviderConfig, name = "El proveedor"): { code: string; message: string } {
   if (error instanceof TurnError || error instanceof RepoError) return { code: error.code, message: error.message };
+  const api = apiCallErrorOf(error);
+  if (api) return describeApiError(api, provider, name);
   if (error instanceof InvalidPathError) return { code: "invalid_path", message: error.message };
   return { code: "internal", message: errorMessage(error) };
 }
@@ -121,6 +140,7 @@ async function loadState(repo: NotesRepo, path: string, turnId: string, author: 
     comments: parseCommentsFile(commentsJson, files.comments).comments,
     drawings: parseDrawingsFile(drawingsJson, files.drawings).drawings,
     sanitizedSvgs: new Map(),
+    layoutRejections: 0,
     tally: { edits: 0, comments: 0, replies: 0, drawings: 0 },
   };
   return { state, settings, hash, files, original: { content, commentsJson, drawingsJson } };
@@ -149,6 +169,8 @@ export async function runTurn(opts: {
   emit: (e: TurnEvent) => void;
   /** Solo para pruebas de la barrera de invariante (AC2b): reemplaza el juego de herramientas. */
   buildTools?: typeof buildTools;
+  /** Recibe las esperas por límite de peticiones del proveedor; quien creó el modelo llama al listener. */
+  waits?: RateWaitSink;
 }): Promise<TurnResult> {
   const { repo, input, modelRef, signal, emit } = opts;
   const turnId = `t_${newUlid()}`;
@@ -156,6 +178,14 @@ export async function runTurn(opts: {
   const usage: Usage = { inputTokens: null, outputTokens: null, totalTokens: null };
   let steps = 0;
   let usageSent = false;
+  let rateRetries = 0;
+  const provider = opts.config.providers.find((entry) => entry.id === modelRef.provider);
+  if (opts.waits) {
+    opts.waits.listener = (ms) => {
+      rateRetries++;
+      emit({ type: "rate.wait", turnId, seconds: Math.ceil(ms / 1000) });
+    };
+  }
 
   const sendUsage = () => {
     if (usageSent || steps === 0) return;
@@ -164,7 +194,7 @@ export async function runTurn(opts: {
   };
   const end = (status: TurnStatus, sha: string | null = null): TurnResult => {
     sendUsage();
-    emit({ type: "turn.end", turnId, status });
+    emit({ type: "turn.end", turnId, status, requests: steps + rateRetries });
     return { status, sha };
   };
 
@@ -181,7 +211,6 @@ export async function runTurn(opts: {
 
       emit({ type: "turn.start", turnId, action: input.action, model: modelRef, mode });
 
-      const provider = opts.config.providers.find((entry) => entry.id === modelRef.provider);
       const generation = provider ? generationSettings(provider, opts.config.generation[modelKey(modelRef)]) : {};
 
       const result = streamText({
@@ -193,6 +222,7 @@ export async function runTurn(opts: {
         stopWhen: isStepCount(opts.config.maxAgentSteps),
         toolCallConcurrency: 1,
         abortSignal: signal,
+        maxRetries: 0,
       });
 
       const invalidCalls = new Set<string>();
@@ -233,6 +263,7 @@ export async function runTurn(opts: {
         }
       } catch (error) {
         if (signal?.aborted) return end("aborted");
+        if (apiCallErrorOf(error)) throw error;
         throw new TurnError("model_error", errorMessage(error));
       }
       if (signal?.aborted) return end("aborted");
@@ -273,7 +304,7 @@ export async function runTurn(opts: {
       return end("ok", sha);
     } catch (error) {
       if (signal?.aborted) return end("aborted");
-      const { code, message } = describeError(error);
+      const { code, message } = describeError(error, provider, modelRef.provider);
       const safe = redact(message);
       log.error("turno de IA falló", { turnId, code, message: safe });
       emit({ type: "error", turnId, code, message: safe });

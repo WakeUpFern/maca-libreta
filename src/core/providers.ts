@@ -1,6 +1,7 @@
 import { createAnthropic } from "@ai-sdk/anthropic";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import type { LanguageModel } from "ai";
+import { rateLimitedFetch } from "./rate-limit";
 import type { ModelRef, ProviderConfig } from "./schemas";
 
 type Env = Record<string, string | undefined>;
@@ -32,22 +33,26 @@ export function resolveModel(
   ref: ModelRef,
   providers: ProviderConfig[],
   env: Env = process.env,
+  opts: { onRateLimitWait?: (ms: number) => void } = {},
 ): LanguageModel {
   const provider = findProvider(ref.provider, providers);
+  const fetch = rateLimitedFetch(globalThis.fetch, { onWait: opts.onRateLimitWait });
   switch (provider.kind) {
     case "openai-compatible":
       return createOpenAICompatible({
         name: provider.id,
         baseURL: provider.baseURL,
         apiKey: readKey(provider.apiKeyEnv, env),
+        fetch,
       }).languageModel(ref.model);
     case "ollama":
       return createOpenAICompatible({
         name: provider.id,
         baseURL: provider.baseURL,
+        fetch,
       }).languageModel(ref.model);
     case "anthropic":
-      return createAnthropic({ apiKey: readKey(provider.apiKeyEnv, env) }).languageModel(ref.model);
+      return createAnthropic({ apiKey: readKey(provider.apiKeyEnv, env), fetch }).languageModel(ref.model);
     default: {
       const _exhaustive: never = provider;
       return _exhaustive;

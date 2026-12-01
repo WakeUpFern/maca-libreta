@@ -5,6 +5,7 @@ import { newCommentId, reanchorComments } from "../comments-store";
 import { newDrawingId, reanchorDrawings } from "../drawings-store";
 import { applyEdit, type EditOp, editErrorMessage } from "../edit-ops";
 import { type Comment, type Drawing, type Range, toolSchemas } from "../schemas";
+import { checkLayout, layoutFeedback } from "../svg-layout";
 import { drawableElements, sanitizeSvg } from "../svg-sanitize";
 import type { ToolMode, TurnEvent } from "./events";
 
@@ -16,8 +17,11 @@ export type TurnState = {
   comments: Comment[];
   drawings: Drawing[];
   readonly sanitizedSvgs: Map<string, string>;
+  layoutRejections: number;
   readonly tally: { edits: number; comments: number; replies: number; drawings: number };
 };
+
+const MAX_LAYOUT_REJECTIONS = 2;
 
 class ToolFailure extends Error {
   constructor(
@@ -42,7 +46,7 @@ const DESCRIPTIONS: Record<ToolName, string> = {
   read_note: "Devuelve el contenido actual de la nota y los comentarios abiertos.",
   comment: "Deja un comentario anclado a una cita literal de la nota.",
   reply_comment: "Responde en el hilo de un comentario existente.",
-  draw: "Dibuja un boceto SVG a tinta bajo el párrafo de la cita.",
+  draw: "Dibuja un diagrama SVG a tinta bajo el párrafo de la cita. Sigue la guía de dibujo. El servidor rechaza textos encimados, elementos fuera del lienzo o dibujos casi vacíos y te dice qué corregir.",
   replace: "Reemplaza la única ocurrencia de old_text por new_text.",
   insert_after: "Inserta new_text justo después de la única ocurrencia de anchor_text.",
   insert_before: "Inserta new_text justo antes de la única ocurrencia de anchor_text.",
@@ -153,6 +157,14 @@ export function buildTools(mode: ToolMode, state: TurnState, emit: Emit): ToolSe
       const range = locate(state, input.quote);
       const clean = sanitizeSvg(input.svg);
       if (!clean.ok) throw new ToolFailure(clean.code, "el SVG no tiene trazos válidos tras sanitizarlo");
+      const issues = checkLayout(clean.svg);
+      if (issues.length > 0 && state.layoutRejections < MAX_LAYOUT_REJECTIONS) {
+        state.layoutRejections++;
+        throw new ToolFailure(
+          "layout_issues",
+          `${layoutFeedback(issues)}\nCorrige y vuelve a llamar draw con el SVG completo.`,
+        );
+      }
       const id = newDrawingId();
       const anchor = createAnchor(state.content, range);
       const drawing: Drawing = {

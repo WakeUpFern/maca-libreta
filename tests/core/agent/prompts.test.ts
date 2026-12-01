@@ -1,5 +1,35 @@
 import { describe, expect, it } from "vitest";
-import { actionMessage, systemPrompt } from "../../../src/core/agent/prompts";
+import { DRAWING_EXAMPLES, DRAWING_GUIDE, actionMessage, systemPrompt } from "../../../src/core/agent/prompts";
+import { checkLayout } from "../../../src/core/svg-layout";
+import { sanitizeSvg } from "../../../src/core/svg-sanitize";
+
+describe("guía de dibujo", () => {
+  it("comentar y escribir la incluyen; apply no", () => {
+    expect(systemPrompt("comment", "")).toContain(DRAWING_GUIDE);
+    expect(systemPrompt("write", "")).toContain(DRAWING_GUIDE);
+    expect(systemPrompt("apply", "")).not.toContain(DRAWING_GUIDE);
+  });
+
+  it.each(DRAWING_EXAMPLES.map((svg, index) => [index + 1, svg] as const))(
+    "el ejemplo %i pasa sanitizeSvg y checkLayout sin problemas",
+    (_n, svg) => {
+      expect(DRAWING_GUIDE).toContain(svg);
+      const clean = sanitizeSvg(svg);
+      expect(clean.ok).toBe(true);
+      if (!clean.ok) return;
+      expect(clean.elementCount).toBeGreaterThanOrEqual(4);
+      expect(checkLayout(clean.svg)).toEqual([]);
+    },
+  );
+
+  it("la acción draw pide pensar antes de dibujar", () => {
+    const message = actionMessage(
+      { action: "draw", path: "n.md", selection: { text: "fin", range: { from: 0, to: 3 } } },
+      { content: "fin", comments: [] },
+    );
+    expect(message).toContain("Primero piensa qué partes y relaciones explican el pasaje");
+  });
+});
 
 describe("systemPrompt", () => {
   it("comentar usa el bloque COMENTAR; apply y escribir el de ESCRIBIR", () => {

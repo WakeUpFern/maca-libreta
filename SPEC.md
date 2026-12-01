@@ -360,10 +360,13 @@ SSE con `event: <tipo>` y `data: <JSON>`. Cada evento lleva `turnId`. El cliente
 | `reasoning.delta` | `{ text }` | Razonamiento del modelo (`reasoning_content`), si el proveedor lo transmite. Solo se muestra; nunca se guarda ni entra al historial |
 | `usage` | `Usage` | Al final del turno |
 | `commit` | `{ sha, message }` | Tras escribir a disco y commitear |
-| `turn.end` | `{ status: "ok" \| "noop" \| "error" \| "aborted" }` | Último evento. `noop` = la IA no cambió nada (sin commit). |
+| `turn.end` | `{ requests?, status: "ok" \| "noop" \| "error" \| "aborted" }` | Último evento. `noop` = la IA no cambió nada (sin commit). |
+| `rate.wait` | `{ seconds }` | El proveedor respondió 429 y el servidor espera antes de reintentar (`Retry-After` o 20 s y 40 s; ticket 026) |
 | `error` | `{ code, message }` | Antes de `turn.end` con `status: "error"`. Códigos del ejecutor: `mode_mismatch`, `comment_not_found`, `invariant_violation`, `hash_mismatch` (la nota cambió en disco durante un turno que la edita), `model_error`, `invalid_path`, `internal` y los de `RepoError` |
 
 **Streaming de dibujos.** Si el proveedor transmite la entrada de la herramienta en partes, el servidor extrae cada elemento SVG en cuanto se cierra, lo sanitiza y emite `drawing.element`. Si no, emite todos al recibir la llamada completa. La animación del cliente es la misma en ambos casos.
+
+**Límite de peticiones (ticket 026).** `resolveModel` envuelve `fetch` con `rateLimitedFetch` (`src/core/rate-limit.ts`): ante un 429 espera `Retry-After` (máx. 65 s) o 20 s y luego 40 s, y reintenta hasta 2 veces; un 5xx se reintenta una vez tras 2 s. `streamText` usa `maxRetries: 0`. `turn.end` lleva `requests` (pasos + reintentos por límite). Un `APICallError` 429 termina en el código `rate_limited` con mensaje en español; otro estado, en `provider_error`.
 
 **Detalles del ejecutor (ticket 009).** El `input` de `tool.call` de `draw` omite `svg`, que llega sin sanitizar. Si ya hay un turno en el repo, `runTurn` lanza `RepoError` `turn_in_progress` sin emitir eventos, y la ruta responde 409; cualquier otro fallo termina en `error` + `turn.end`.
 
@@ -638,7 +641,12 @@ Se aplica **antes** de guardar y otra vez **antes** de servir (defensa en profun
    - `stroke` debe ser `currentColor` o `var(--maca-ink[-N])`; otro valor se cambia a `currentColor`.
    - `fill` solo `none`, salvo en `text`, donde se permite `currentColor` o `var(--maca-ink[-N])`.
    - El `svg` raíz recibe `viewBox="0 0 640 H"` con `H` entre 1 y 960 (se recorta si excede) y pierde `width`/`height`.
+   - Los atributos heredables (`stroke`, `stroke-width`, `stroke-linecap`, `stroke-linejoin`, `fill`, `font-size`, `text-anchor`) de `svg` y `g` se copian a cada elemento dibujable que no los trae (gana el ancestro más cercano), antes de las reglas de color. Así el SVG guardado y cada `drawing.element` se ven igual aunque el cliente solo inserte los elementos (ticket 025).
 3. Si no queda ningún elemento dibujable, error `empty_drawing`.
+
+### 11.1b Revisión de composición (`src/core/svg-layout.ts`, ticket 025)
+
+Tras sanitizar, la herramienta `draw` corre `checkLayout(svg)`, que estima la caja de cada texto (ancho `0.58 × font-size × letras`) y reporta `text_overlap`, `out_of_bounds` (más de 2 px fuera de `640 × H`), `text_over_stroke` (una línea o un círculo cruza un texto) y `too_sparse` (menos de 4 elementos). Si hay problemas, `draw` falla con el código `layout_issues` y el texto de `layoutFeedback`, sin guardar nada, hasta 2 veces por turno (`TurnState.layoutRejections`); al tercer intento acepta el dibujo. `systemPrompt` agrega `DRAWING_GUIDE` (reglas de espacio y dos ejemplos) en los modos `comment` y `write`.
 
 ### 11.2 Guardado y animación
 

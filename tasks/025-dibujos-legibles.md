@@ -1,6 +1,6 @@
 # 025 — Dibujos legibles: guía de dibujo y revisión de composición
 
-**Estado:** pendiente
+**Estado:** integrado
 **Modelo asignado:** sonnet (módulo nuevo de geometría, cambios en la herramienta `draw` y en los prompts; varias piezas conectadas)
 **Historial:** —
 
@@ -81,3 +81,5 @@ Que los dibujos de la IA salgan legibles con modelos modestos: el prompt enseña
 1. `svg-sanitize.ts`: al sanitizar, baja a cada elemento dibujable los atributos heredables permitidos (`stroke`, `stroke-width`, `stroke-linecap`, `stroke-linejoin`, `fill`, `font-size`, `text-anchor`) que tenga algún ancestro (`svg` o `g`) y que el elemento no traiga ya; el más cercano gana. Las reglas de color de `stroke`/`fill` se aplican después, igual que hoy. Así el SVG guardado y cada `drawing.element` son autosuficientes. Prueba en `tests/core/svg-sanitize.test.ts`: un `text` dentro de `<svg font-size="14" text-anchor="middle"><g font-size="18">…` sale con `font-size="18"` y `text-anchor="middle"`, y `drawableElements` también los trae.
 2. `svg-layout.ts`: con el paso 1, ya no necesita heredar de ancestros; lee solo los atributos del elemento (por defecto 16 y `start`). Ajusta sus pruebas si dependían de la herencia.
 3. Los ejemplos de `DRAWING_GUIDE` ponen `font-size` y `text-anchor="middle"` en cada `text` (más claro para el modelo), y siguen pasando `sanitizeSvg` + `checkLayout`.
+
+**Intento 1, ronda de cambios (worker sonnet, rama `work-025` @ 97ae3e2): aprobado.** Herencia de atributos en `sanitizeSvg`, `checkLayout` sin herencia, ejemplos con atributos en cada `text`. typecheck, 388 pruebas y `dibujos.spec.ts` (3 + 1 omitida) en verde. SPEC §11.1 y §11.1b actualizados por el líder. pstack no estaba en el cache de la sesión en la nube; sin revisión thermo-nuclear.

@@ -4,12 +4,14 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { APICallError, RetryError } from "ai";
 import { MockLanguageModelV4, convertArrayToReadableStream } from "ai/test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildTools } from "../../../src/core/agent/tools";
 import { type TurnEvent, TurnEventSchema, type TurnInput, runTurn } from "../../../src/core/agent/turn";
 import { createAnchor } from "../../../src/core/anchoring";
 import { newCommentId, serializeCommentsFile } from "../../../src/core/comments-store";
+import type { RateWaitSink } from "../../../src/core/rate-limit";
 import { AI_EMAIL, type NotesRepo, openNotesRepo, sha256 } from "../../../src/core/notes-repo";
 import { AppConfig, CommentsFile, DrawingsFile, type ModelRef } from "../../../src/core/schemas";
 
@@ -179,7 +181,7 @@ describe("runTurn en modo comentar", () => {
 
   it("AC8: draw guarda el svg y su entrada, con drawing.element en orden", async () => {
     const svg =
-      '<svg viewBox="0 0 640 200"><path d="M0 0 L10 10" stroke="currentColor" fill="none"/><line x1="0" y1="0" x2="5" y2="5" stroke="currentColor"/><circle cx="3" cy="3" r="2" stroke="currentColor" fill="none"/></svg>';
+      '<svg viewBox="0 0 640 200"><path d="M0 0 L10 10" stroke="currentColor" fill="none"/><line x1="0" y1="0" x2="5" y2="5" stroke="currentColor"/><circle cx="3" cy="3" r="2" stroke="currentColor" fill="none"/><path d="M20 20 L30 30" stroke="currentColor" fill="none"/></svg>';
     const selection = { text: "La casa es grande.", range: { from: TEXT.indexOf("La casa"), to: TEXT.indexOf("La casa") + 18 } };
     const model = scripted([[{ tool: "draw", input: { quote: "La casa es grande.", title: "Casa", svg } }]]);
 
@@ -192,11 +194,12 @@ describe("runTurn en modo comentar", () => {
       "drawing.element",
       "drawing.element",
       "drawing.element",
+      "drawing.element",
       "drawing.end",
     ]);
     const elements = ofType(events, "drawing.element");
-    expect(elements.map((e) => e.index)).toEqual([0, 1, 2]);
-    expect(elements.map((e) => e.element.match(/^<(\w+)/)?.[1])).toEqual(["path", "line", "circle"]);
+    expect(elements.map((e) => e.index)).toEqual([0, 1, 2, 3]);
+    expect(elements.map((e) => e.element.match(/^<(\w+)/)?.[1])).toEqual(["path", "line", "circle", "path"]);
 
     const index = DrawingsFile.parse(JSON.parse(await onDisk(`${META}/drawings.json`)));
     expect(index.drawings).toHaveLength(1);
@@ -211,7 +214,7 @@ describe("runTurn en modo comentar", () => {
 
   it("AC9: draw con <script> y onload guarda y emite el svg sin ellos", async () => {
     const svg =
-      '<svg viewBox="0 0 640 100" onload="alert(1)"><script>alert(2)</script><path d="M0 0 L5 5" stroke="currentColor" onload="alert(3)"/></svg>';
+      '<svg viewBox="0 0 640 100" onload="alert(1)"><script>alert(2)</script><path d="M0 0 L5 5" stroke="currentColor" onload="alert(3)"/><path d="M10 0 L15 5" stroke="currentColor"/><path d="M20 0 L25 5" stroke="currentColor"/><path d="M30 0 L35 5" stroke="currentColor"/></svg>';
     const model = scripted([[{ tool: "draw", input: { quote: "El perro come pan.", title: "Perro", svg } }]]);
 
     const { result, events } = await turn(
@@ -226,6 +229,49 @@ describe("runTurn en modo comentar", () => {
     expect(saved).not.toMatch(/script|onload|alert/i);
     const streamed = JSON.stringify(events);
     expect(streamed).not.toMatch(/script|onload|alert/i);
+  });
+
+  describe("revisión de composición de draw", () => {
+    const CROWDED =
+      '<svg viewBox="0 0 640 200"><text x="100" y="40">Entrenar</text><text x="120" y="40">Predecir</text><path d="M24 80 L100 80" stroke="currentColor"/><path d="M24 120 L100 120" stroke="currentColor"/></svg>';
+    const CLEAN =
+      '<svg viewBox="0 0 640 200"><text x="100" y="40">Entrenar</text><text x="300" y="40">Predecir</text><path d="M24 80 L100 80" stroke="currentColor"/><path d="M24 120 L100 120" stroke="currentColor"/></svg>';
+    const quote = "La casa es grande.";
+    const selection = { text: quote, range: { from: TEXT.indexOf("La casa"), to: TEXT.indexOf("La casa") + 18 } };
+    const drawCall = (svg: string): Call => ({ tool: "draw", input: { quote, title: "Casa", svg } });
+
+    it("el primer draw con problemas falla con layout_issues sin guardar nada; el corregido se guarda", async () => {
+      const model = scripted([[drawCall(CROWDED)], [drawCall(CLEAN)]]);
+
+      const { result, events } = await turn({ action: "draw", path: NOTE, selection }, model);
+
+      const results = ofType(events, "tool.result");
+      expect(results.map((r) => r.ok)).toEqual([false, true]);
+      expect(results[0]?.error).toContain("layout_issues");
+      expect(results[0]?.error).toContain('"Entrenar" y "Predecir" se enciman');
+      expect(events.filter((e) => e.type.startsWith("drawing.")).map((e) => e.type)).toEqual([
+        "drawing.start",
+        "drawing.element",
+        "drawing.element",
+        "drawing.element",
+        "drawing.element",
+        "drawing.end",
+      ]);
+      expect(result.status).toBe("ok");
+      const { drawings } = DrawingsFile.parse(JSON.parse(await onDisk(`${META}/drawings.json`)));
+      expect(drawings).toHaveLength(1);
+      expect(await onDisk(`${META}/${drawings[0]?.file}`)).toContain('x="300"');
+    });
+
+    it("al tercer draw con problemas se acepta tal cual", async () => {
+      const model = scripted([[drawCall(CROWDED)], [drawCall(CROWDED)], [drawCall(CROWDED)]]);
+
+      const { events } = await turn({ action: "draw", path: NOTE, selection }, model);
+
+      expect(ofType(events, "tool.result").map((r) => r.ok)).toEqual([false, false, true]);
+      const { drawings } = DrawingsFile.parse(JSON.parse(await onDisk(`${META}/drawings.json`)));
+      expect(drawings).toHaveLength(1);
+    });
   });
 
   it("abortar a mitad -> aborted, sin escribir nada", async () => {
@@ -404,5 +450,56 @@ describe("runTurn con parámetros de generación y razonamiento", () => {
     const tracked = (await git("ls-files")).split("\n").filter(Boolean);
     for (const file of tracked) expect(await onDisk(file)).not.toContain(SECRET);
     expect(await git("log", "--all", "-p")).not.toContain(SECRET);
+  });
+});
+
+describe("límite de peticiones", () => {
+  const NVIDIA_CONFIG = AppConfig.parse({
+    version: 1,
+    user: USER,
+    defaultModel: MODEL_REF,
+    providers: [{ id: "mock", kind: "openai-compatible", baseURL: "https://integrate.api.nvidia.com/v1", apiKeyEnv: "NVIDIA_API_KEY" }],
+  });
+  const tooMany = () =>
+    new APICallError({ message: "Too Many Requests", url: "http://x", requestBodyValues: {}, statusCode: 429 });
+  const failing = (error: unknown) =>
+    new MockLanguageModelV4({
+      doStream: async () => {
+        throw error;
+      },
+    });
+
+  it("un 429 termina en rate_limited con mensaje en español", async () => {
+    const { events } = await turn({ action: "review", path: NOTE }, failing(tooMany()));
+    const [error] = ofType(events, "error");
+    expect(error?.code).toBe("rate_limited");
+    expect(error?.message).toBe("mock limitó las peticiones (429). Espera un minuto y vuelve a intentar.");
+  });
+
+  it("agrega la pista de NVIDIA solo con baseURL de nvidia.com, también dentro de un RetryError", async () => {
+    const retry = new RetryError({ message: "Failed after 3 attempts", reason: "maxRetriesExceeded", errors: [tooMany(), tooMany()] });
+    const { events } = await turn({ action: "review", path: NOTE }, failing(retry), { config: NVIDIA_CONFIG });
+    expect(ofType(events, "error")[0]?.message).toContain("Las cuentas gratis de NVIDIA NIM permiten 40 por minuto.");
+  });
+
+  it("otro APICallError es provider_error", async () => {
+    const boom = new APICallError({ message: "boom", url: "http://x", requestBodyValues: {}, statusCode: 500 });
+    const { events } = await turn({ action: "review", path: NOTE }, failing(boom));
+    expect(ofType(events, "error")[0]).toMatchObject({ code: "provider_error", message: "mock respondió 500: boom" });
+  });
+
+  it("turn.end lleva requests igual al número de pasos", async () => {
+    const model = scripted([[{ tool: "comment", input: { quote: "El gato negro", kind: "question", body: "¿Por qué?" } }]]);
+    const { events } = await turn({ action: "review", path: NOTE }, model);
+    expect(ofType(events, "turn.end")[0]?.requests).toBe(2);
+  });
+
+  it("las esperas del proveedor se emiten como rate.wait y cuentan como peticiones", async () => {
+    const waits: RateWaitSink = {};
+    const model = scripted([[]], () => waits.listener?.(20_000));
+    const events: TurnEvent[] = [];
+    await runTurn({ repo, input: { action: "review", path: NOTE }, model, modelRef: MODEL_REF, config: CONFIG, waits, emit: (e) => events.push(e) });
+    expect(ofType(events, "rate.wait")).toEqual([expect.objectContaining({ seconds: 20 })]);
+    expect(ofType(events, "turn.end")[0]?.requests).toBe(2);
   });
 });

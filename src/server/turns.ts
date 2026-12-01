@@ -1,4 +1,5 @@
 import { type TurnInput } from "../core/agent/events";
+import type { RateWaitSink } from "../core/rate-limit";
 import { runTurn } from "../core/agent/turn";
 import { chooseModel, getContext } from "./context";
 import { HttpError } from "./http";
@@ -18,10 +19,11 @@ export async function startTurn(request: Request, input: TurnInput): Promise<Res
   if (input.action === "reply" || input.action === "apply") {
     requireComment(await readComments(context.repo, input.path), input.commentId);
   }
-  const { ref, model } = await chooseModel(context, settings.model, input);
+  const waits: RateWaitSink = {};
+  const { ref, model } = await chooseModel(context, settings.model, input, waits);
   return sseResponse(
     (emit, signal) =>
-      runTurn({ repo: context.repo, input, model, modelRef: ref, config: context.config, signal, emit }),
+      runTurn({ repo: context.repo, input, model, modelRef: ref, config: context.config, signal, emit, waits }),
     request.signal,
   );
 }

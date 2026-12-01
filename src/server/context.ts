@@ -7,6 +7,7 @@ import { log } from "../core/log";
 import { makeReanchorHook } from "../core/note-view";
 import { type NotesRepo, openNotesRepo } from "../core/notes-repo";
 import { resolveModel } from "../core/providers";
+import type { RateWaitSink } from "../core/rate-limit";
 import { AppConfig, type ModelRef } from "../core/schemas";
 import { createMockModel, MOCK_MODEL_REF } from "./mock-model";
 
@@ -111,10 +112,11 @@ export async function chooseModel(
   context: AppContext,
   settingsModel: ModelRef | undefined,
   input: TurnInput,
+  waits?: RateWaitSink,
 ): Promise<ChosenModel> {
   const ref = context.forcedModel ?? settingsModel ?? context.config.defaultModel;
   const model = context.makeModel
     ? await context.makeModel(ref, input)
-    : resolveModel(ref, context.config.providers);
+    : resolveModel(ref, context.config.providers, process.env, { onRateLimitWait: (ms) => waits?.listener?.(ms) });
   return { ref, model };
 }

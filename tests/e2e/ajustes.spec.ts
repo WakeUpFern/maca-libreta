@@ -101,7 +101,7 @@ test("el contador muestra los tokens del último turno", async ({ page, request 
   const uso = page.getByTestId("uso-turno");
   await expect(uso).toContainText(/\d+ entrada/);
   await expect(uso).toContainText(/\d+ salida/);
-  await expect(page.getByTestId("trabajando")).toHaveCount(0);
+  await expect(uso).toContainText(/\d+ petici/);
 });
 
 test("en 1280 px el encabezado cabe en una fila", async ({ page, request }) => {

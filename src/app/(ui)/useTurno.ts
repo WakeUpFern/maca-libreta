@@ -11,6 +11,8 @@ export type EstadoTurno = {
   texto: string;
   razonamiento: string;
   inicio: number | null;
+  /** Instante en que termina la espera pedida por el proveedor (rate.wait), o null. */
+  esperaHasta: number | null;
 };
 
 export type ResultadoTurno = {
@@ -22,7 +24,7 @@ export type ResultadoTurno = {
   segundos: number;
 };
 
-export const SIN_TURNO: EstadoTurno = { activo: false, accion: null, pasos: 0, texto: "", razonamiento: "", inicio: null };
+export const SIN_TURNO: EstadoTurno = { activo: false, accion: null, pasos: 0, texto: "", razonamiento: "", inicio: null, esperaHasta: null };
 
 type Opciones = {
   /** Se espera antes de abrir el turno (guardar la nota para que el servidor vea el mismo texto). */
@@ -50,7 +52,7 @@ export function useTurno(opciones: Opciones) {
     let pasos = 0;
     let error: string | null = null;
     let status: TurnStatus | null = null;
-    setEstado({ activo: true, accion, pasos: 0, texto: "", razonamiento: "", inicio });
+    setEstado({ activo: true, accion, pasos: 0, texto: "", razonamiento: "", inicio, esperaHasta: null });
     try {
       await actuales.current.antes();
       const abort = new AbortController();
@@ -58,15 +60,18 @@ export function useTurno(opciones: Opciones) {
       status = await postTurn(url, cuerpo, {
         signal: abort.signal,
         onEvent(evento) {
-          if (evento.type === "text.delta") {
+          if (evento.type === "rate.wait") {
+            const esperaHasta = Date.now() + evento.seconds * 1000;
+            setEstado((actual) => ({ ...actual, esperaHasta }));
+          } else if (evento.type === "text.delta") {
             texto += evento.text;
-            setEstado((actual) => ({ ...actual, texto }));
+            setEstado((actual) => ({ ...actual, texto, esperaHasta: null }));
           } else if (evento.type === "reasoning.delta") {
             razonamiento += evento.text;
-            setEstado((actual) => ({ ...actual, razonamiento }));
+            setEstado((actual) => ({ ...actual, razonamiento, esperaHasta: null }));
           } else if (evento.type === "tool.call") {
             pasos += 1;
-            setEstado((actual) => ({ ...actual, pasos }));
+            setEstado((actual) => ({ ...actual, pasos, esperaHasta: null }));
           } else if (evento.type === "error") {
             error = evento.message;
           }

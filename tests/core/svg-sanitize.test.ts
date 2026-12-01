@@ -246,3 +246,25 @@ describe("drawableElements", () => {
     expect(drawableElements(result.svg)).toHaveLength(result.elementCount);
   });
 });
+
+describe("sanitizeSvg: herencia de atributos", () => {
+  const input = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 200" font-size="14" text-anchor="middle" stroke="currentColor"><g font-size="18"><text x="10" y="20">Hola</text><text x="10" y="40" font-size="12">Pie</text></g><circle cx="5" cy="5" r="2"/></svg>`;
+
+  it("baja a cada dibujable los atributos heredables; el más cercano gana", () => {
+    const result = sanitizeSvg(input);
+    if (!result.ok) throw new Error(result.code);
+    const [hola, pie, circle] = drawableElements(result.svg);
+    expect(hola).toContain('font-size="18"');
+    expect(hola).toContain('text-anchor="middle"');
+    expect(pie).toContain('font-size="12"');
+    expect(pie).not.toContain('font-size="18"');
+    expect(circle).toContain('stroke="currentColor"');
+  });
+
+  it("el SVG guardado también trae los atributos en cada texto", () => {
+    const result = sanitizeSvg(input);
+    if (!result.ok) throw new Error(result.code);
+    expect(result.svg).toMatch(/<text[^>]*font-size="18"[^>]*>Hola/);
+    expect(result.svg).toMatch(/<text[^>]*text-anchor="middle"[^>]*>Hola/);
+  });
+});

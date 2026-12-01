@@ -4,6 +4,7 @@ import { History, MessageSquare, Pencil, Sparkles, SlidersHorizontal, Trash2 } f
 import { useCallback, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { TurnEvent } from "../../../core/agent/events";
+import { textoPeticiones } from "../../../lib/peticiones";
 import {
   ApiError,
   applyUrl,
@@ -90,7 +91,7 @@ export function NotaVista({
   const [historialAbierto, setHistorialAbierto] = useState(false);
   const registroDibujos = useRef<Registro>(new Map());
   const [ajustesAbierto, setAjustesAbierto] = useState(false);
-  const [uso, setUso] = useState<{ entrada: number | null; salida: number | null } | null>(null);
+  const [uso, setUso] = useState<{ entrada: number | null; salida: number | null; peticiones: number | null } | null>(null);
   const [enVuelo, setEnVuelo] = useState<readonly string[]>([]);
   const colaComentarios = useRef<Promise<unknown>>(Promise.resolve());
 
@@ -109,8 +110,13 @@ export function NotaVista({
         setDibujos((actuales) => aplicarEventoDibujo(actuales, evento));
       } else if (evento.type === "note.preview") {
         setVistaEnVivo(evento.content);
+      } else if (evento.type === "turn.start") {
+        setUso(null);
       } else if (evento.type === "usage") {
-        setUso({ entrada: evento.inputTokens, salida: evento.outputTokens });
+        setUso({ entrada: evento.inputTokens, salida: evento.outputTokens, peticiones: null });
+      } else if (evento.type === "turn.end" && evento.requests !== undefined) {
+        const peticiones = evento.requests;
+        setUso((actual) => ({ entrada: actual?.entrada ?? null, salida: actual?.salida ?? null, peticiones }));
       }
     },
     [setComentarios, setDibujos],
@@ -328,6 +334,7 @@ export function NotaVista({
                 <span>Último turno</span>
                 <span className="uso-cifra">{uso.entrada ?? "—"} entrada</span>
                 <span className="uso-cifra">{uso.salida ?? "—"} salida</span>
+                {uso.peticiones !== null ? <span className="uso-cifra">{textoPeticiones(uso.peticiones)}</span> : null}
               </p>
             ) : null}
             <MenuMas

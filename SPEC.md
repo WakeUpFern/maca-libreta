@@ -188,6 +188,8 @@ export const ProviderConfig = z.discriminatedUnion("kind", [
     baseURL: z.string().url(),
     // Nombre de la variable de entorno que guarda la key, nunca la key.
     apiKeyEnv: z.string().regex(/^[A-Z][A-Z0-9_]*_API_KEY$/),
+    // Cómo pide razonamiento este proveedor (§12.5). "none": se ignora `thinking`.
+    thinking: z.enum(["none", "chat-template"]).default("none"),
   }),
   z.object({
     id: ProviderId,
@@ -203,6 +205,19 @@ export const ProviderConfig = z.discriminatedUnion("kind", [
 export type ProviderConfig = z.infer<typeof ProviderConfig>;
 export const ModelRef = z.object({ provider: ProviderId, model: z.string().min(1).max(200) });
 export type ModelRef = z.infer<typeof ModelRef>;
+
+// ---- Parámetros de generación (§12.5) ----
+export const ThinkingParams = z.object({
+  enabled: z.boolean(),
+  budgetTokens: z.number().int().min(128).max(131072).optional(), // solo si enabled
+}).strict();
+export const GenerationParams = z.object({
+  temperature: z.number().min(0).max(2).optional(),
+  topP: z.number().gt(0).max(1).optional(),
+  maxOutputTokens: z.number().int().min(256).max(131072).optional(),
+  thinking: ThinkingParams.optional(), // si falta, no se manda nada de razonamiento
+}).strict(); // + superRefine: budgetTokens <= maxOutputTokens cuando ambos existen
+export type GenerationParams = z.infer<typeof GenerationParams>;
 
 // ---- Settings por nota ----
 export const AiMode = z.enum(["comment", "write"]);
@@ -222,6 +237,8 @@ export const AppConfig = z.object({
   providers: z.array(ProviderConfig).min(1), // ids únicos; defaultModel.provider debe existir
   autosaveCommitSeconds: z.number().int().min(5).max(3600).default(30),
   maxAgentSteps: z.number().int().min(1).max(20).default(8),
+  // Parámetros de generación por modelo; llave = modelKey(ref) = `${provider}/${model}` (§12.5).
+  generation: z.record(z.string().min(3).max(233), GenerationParams).default({}),
 }).strict(); // .strict() rechaza llaves extra, p. ej. un "apiKey" pegado a mano
 
 // ---- Nota tal como la entrega la API ----
@@ -336,6 +353,7 @@ SSE con `event: <tipo>` y `data: <JSON>`. Cada evento lleva `turnId`. El cliente
 | `drawing.element` | `{ drawingId, index, element: string }` | Un elemento SVG completo y ya sanitizado |
 | `drawing.end` | `{ drawingId }` | Dibujo completo |
 | `note.preview` | `{ content }` | Contenido en memoria tras una edición (modo escribir) |
+| `reasoning.delta` | `{ text }` | Razonamiento del modelo (`reasoning_content`), si el proveedor lo transmite. Solo se muestra; nunca se guarda ni entra al historial |
 | `usage` | `Usage` | Al final del turno |
 | `commit` | `{ sha, message }` | Tras escribir a disco y commitear |
 | `turn.end` | `{ status: "ok" \| "noop" \| "error" \| "aborted" }` | Último evento. `noop` = la IA no cambió nada (sin commit). |
@@ -668,6 +686,38 @@ Modelo efectivo de un turno = `settings.model ?? config.defaultModel`. El select
 
 `PUT /api/config` aplica `providers` y `defaultModel` al momento; `user` y `autosaveCommitSeconds` aplican al reiniciar.
 
+### 12.5 Parámetros de generación y razonamiento
+
+Los parámetros no son secretos: viven en `config.json` (`AppConfig.generation`), se editan desde «Ajustes» de la app y aplican al momento con `PUT /api/config`. El `.env` sigue guardando solo keys.
+
+`src/core/generation.ts` (puro, sin E/S):
+
+```ts
+export function modelKey(ref: ModelRef): string; // `${ref.provider}/${ref.model}`
+export type GenerationSettings = {
+  temperature?: number;
+  topP?: number;
+  maxOutputTokens?: number;
+  providerOptions?: ProviderOptions; // = NonNullable<Parameters<typeof streamText>[0]["providerOptions"]>
+};
+export function generationSettings(provider: ProviderConfig, params: GenerationParams | undefined): GenerationSettings;
+```
+
+`runTurn` busca `config.generation[modelKey(modelRef)]` y el `ProviderConfig` de `modelRef.provider`, y pasa el resultado a `streamText`. Traducción de `thinking`:
+
+| Proveedor | `thinking` | `providerOptions` |
+| --- | --- | --- |
+| `openai-compatible`, `thinking: "chat-template"` (NVIDIA NIM, vLLM, SGLang) | `{ enabled: true, budgetTokens: n }` | `{ [provider.id]: { chat_template_kwargs: { enable_thinking: true }, reasoning_budget: n } }` |
+| ídem | `{ enabled: true }` sin presupuesto | `{ [provider.id]: { chat_template_kwargs: { enable_thinking: true } } }` |
+| ídem | `{ enabled: false }` | `{ [provider.id]: { chat_template_kwargs: { enable_thinking: false } } }` |
+| `openai-compatible` con `thinking: "none"`, `ollama` | cualquiera | sin `providerOptions` |
+| `anthropic` | `{ enabled: true, budgetTokens: n }` | `{ anthropic: { thinking: { type: "enabled", budgetTokens: n } } }` (sin presupuesto: n = 4096) |
+| `anthropic` | `{ enabled: false }` | sin `providerOptions` |
+
+`@ai-sdk/openai-compatible` copia al cuerpo de la petición toda llave de `providerOptions[<nombre del proveedor>]` que no conozca, y el nombre es `provider.id`; así llegan `chat_template_kwargs` y `reasoning_budget` tal como los pide NIM. El razonamiento que vuelve en `reasoning_content` llega como partes `reasoning-delta` y el ejecutor lo emite como `reasoning.delta`.
+
+**Esfuerzo (solo interfaz).** «Ajustes» ofrece presets que se guardan como `thinking`: Apagado = `{ enabled: false }`, Bajo = 1024, Medio = 4096, Alto = 16384 tokens de presupuesto, Personalizado = presupuesto libre. Un `thinking` cuyo presupuesto no coincide con un preset se muestra como Personalizado.
+
 ## 13. Seguridad y secretos
 
 - **Keys solo en el entorno** del proceso (`.env` junto a `docker-compose.yml` o `.env.local` en desarrollo, ambos ignorados por git). `config.json` solo guarda el *nombre* de la variable (`apiKeyEnv`). Nunca en `config.json` (rechazado por `.strict()`), `settings.json`, el repo de notas, logs, commits ni respuestas de la API.
@@ -675,7 +725,7 @@ Modelo efectivo de un turno = `settings.model ?? config.defaultModel`. El select
 - Los mensajes de error de proveedores se registran sin headers ni cuerpo de la petición.
 - El servidor escucha solo en `127.0.0.1` por defecto; en Docker escucha en `0.0.0.0` dentro del contenedor, pero `docker-compose.yml` publica el puerto solo en `127.0.0.1:3000`. Exponerlo a la red es fuera del MVP (no hay autenticación).
 - SVG sanitizado al guardar y al servir (sección 11).
-- El markdown de la vista previa se renderiza sin HTML crudo (o con HTML sanitizado por DOMPurify).
+- El markdown de la vista previa se renderiza sin HTML crudo, con una sola excepción: `<u>…</u>` (subrayado, ticket 023). El HTML se parsea con `rehype-raw` y pasa por `rehype-sanitize` con una lista blanca que solo agrega `u` a los elementos del markdown; ningún atributo de HTML crudo sobrevive.
 - Rutas validadas contra traversal (`..`, rutas absolutas, symlinks que salgan del repo: se resuelve `realpath` y se exige que quede dentro de `MACA_VAULT_DIR`).
 
 ## 14. Plan de pruebas
@@ -736,5 +786,14 @@ Orden propuesto. El núcleo va primero y en serie (regla de `CLAUDE.md`); la int
 | 015 | UI: settings por nota, selector de modelo, contador de tokens | Haiku | 011 | 014 |
 | 016 | E2E de AC3, AC4, AC8 | Sonnet | 012, 014 | 017 |
 | 017 | `Dockerfile`, `docker-compose.yml`, `.env.example`, README de arranque | Haiku | 010 | 011–016 |
+
+**Iteración MVP 2 (2026-12-01).** Tras la primera prueba de Fernando.
+
+| # | Ticket | Modelo inicial | Depende de | Paralelo con |
+| --- | --- | --- | --- | --- |
+| 020 | Parámetros de generación y razonamiento: esquemas, `generation.ts`, `turn.ts`, evento `reasoning.delta` | Sonnet (toca el ejecutor del agente) | — | 022 |
+| 021 | UI: «Ajustes» de la app (modelo, esfuerzo de razonamiento, avanzado) y razonamiento visible | Sonnet | 020 | 023 |
+| 022 | Comandos de formato Markdown puros sobre `EditorState` | Haiku | — | 020 |
+| 023 | UI: barra de formato, atajos, títulos con tamaño en el editor y `<u>` en la vista previa | Sonnet | 022 | 021 |
 
 La interfaz (011–015) sigue `docs/diseno/guia-febacode.md`.

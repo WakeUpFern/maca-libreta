@@ -1,6 +1,6 @@
 # 001 — Andamiaje del proyecto
 
-**Estado:** pendiente
+**Estado:** aprobado
 **Modelo asignado:** haiku
 **Historial:** —
 
@@ -40,3 +40,8 @@ Dejar un proyecto Next.js (App Router) + TypeScript strict + Vitest + Tailwind q
 
 - Nada de `SPEC.md` §4 en adelante (esquemas, git, agente, UI real). No agregues dependencias que no estén listadas.
 - No toques `SPEC.md`, `CLAUDE.md`, `docs/`, `.claude/`, `tasks/`.
+
+## Reporte y revisión
+
+- worker-haiku: PASS, rama `task/001-andamiaje` @ 127ec8e. typecheck, test y build en verde; frontera de imports probada en rojo a mano.
+- Líder: aprobado. Supuestos aceptados: TypeScript 7.0.2, `postcss.config.mjs`, `next-env.d.ts` mínimo.

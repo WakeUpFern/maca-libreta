@@ -1,0 +1,701 @@
+# Maca Libreta — SPEC.md
+
+Especificación técnica del MVP web. Deriva de `docs/descripcion.md` (fuente de verdad del producto). Si el código contradice este archivo, gana este archivo o se actualiza aquí primero (ver `CLAUDE.md`).
+
+Estado: **borrador de fase 1, pendiente de aprobación.** Nada de la fase 2 se implementa hasta que se apruebe.
+
+## Índice
+
+1. [Supuestos y decisiones](#1-supuestos-y-decisiones)
+2. [Arquitectura del código](#2-arquitectura-del-código)
+3. [Repo de notas en disco](#3-repo-de-notas-en-disco)
+4. [Modelo de datos](#4-modelo-de-datos)
+5. [API del servidor](#5-api-del-servidor)
+6. [Eventos de streaming](#6-eventos-de-streaming)
+7. [Herramientas del agente](#7-herramientas-del-agente)
+8. [Prompts de sistema](#8-prompts-de-sistema)
+9. [Flujo de commits](#9-flujo-de-commits)
+10. [Anclaje y reanclaje de comentarios](#10-anclaje-y-reanclaje-de-comentarios)
+11. [Dibujos y sanitizado de SVG](#11-dibujos-y-sanitizado-de-svg)
+12. [Proveedores de modelos y autenticación](#12-proveedores-de-modelos-y-autenticación)
+13. [Seguridad y secretos](#13-seguridad-y-secretos)
+14. [Plan de pruebas](#14-plan-de-pruebas)
+15. [Plan de tickets para la fase 2](#15-plan-de-tickets-para-la-fase-2)
+
+---
+
+## 1. Supuestos y decisiones
+
+Cada pregunta abierta de la descripción tiene aquí una decisión. Todas son **supuestos**: se pueden cambiar antes de la fase 2 sin costo; después, cambiarlas requiere actualizar esta sección primero.
+
+| # | Pregunta | Decisión (supuesto) | Por qué |
+| --- | --- | --- | --- |
+| S1 | ¿Dónde corre el MVP? | Solo local con `pnpm dev` / `pnpm start`. Docker queda fuera del MVP; la arquitectura no lo impide. | Lo más simple. El servidor necesita disco persistente y git del sistema. |
+| S2 | ¿Un repo por usuario o por carpeta? | **Un repo git por usuario** con todas sus notas. La ruta se fija con `MACA_NOTES_DIR` (default `~/maca-notas`). Si la carpeta no es repo, el servidor hace `git init` y un commit inicial. | Un solo historial, un solo lock, un solo remoto. |
+| S3 | ¿Modo escribir edita directo o propone? | **Edita directo.** Cada turno es un commit revertible con un clic. Las propuestas tipo "sugerencias de Google Docs" quedan para después. | Git ya da revisión y reversa; propuestas duplican esa lógica. |
+| S4 | ¿Qué provider de AI SDK envuelve el Claude Agent SDK? | El MVP **no depende** de él. Los dos proveedores obligatorios son uno en la nube con API key (Anthropic) y Ollama local. El provider del Agent SDK entra como opcional detrás de una bandera (`MACA_ENABLE_CLAUDE_AGENT_SDK=1`) cuando se confirme uno mantenido. Candidato a evaluar: la comunidad mantiene providers de AI SDK que envuelven el Agent SDK; se verifica mantenimiento, licencia y política de Anthropic vigente antes de activarlo. | Evita bloquear el MVP en una dependencia incierta. |
+| S5 | Licencia | **MIT.** | La más simple; se puede cambiar a AGPL antes del primer release público. |
+| S6 | Dirección visual | Interfaz sobria y neutral en el MVP, con tokens CSS (`--maca-*`) para poder cambiarla sin tocar componentes. Se define antes del ticket de UI (ver [15](#15-plan-de-tickets-para-la-fase-2)). | No bloquea el núcleo, que va primero. |
+| S7 | Nombre "Maca Libreta" | Se usa como nombre de trabajo. La confirmación con el dueño de Mácara y la disponibilidad en GitHub, npm y dominio siguen **abiertas** y las resuelve Fernando. | Depende de una persona fuera del proyecto. |
+| S8 | Suscripciones de IA sin créditos de API | Ver [12.3](#123-suscripciones-supuesto-y-pregunta-abierta). El MVP no usa ninguna suscripción por OAuth. | No hay vía oficial; ver investigación de Fernando. |
+| S9 | Concurrencia | Un solo usuario y **un turno de IA a la vez por repo** (mutex en el servidor). | MVP de un usuario. |
+| S10 | Autosave | El cliente guarda el texto con debounce de 800 ms; el servidor agrupa en un commit tras **30 s** sin guardados o antes de cada turno de IA. | Valores de la descripción ("cada N segundos"); N configurable. |
+| S11 | Durante un turno de IA | En modo **escribir** el editor de esa nota queda de solo lectura hasta `turn.end`. En modo **comentar** el usuario puede seguir escribiendo. | El modo comentar no toca el `.md`, así que no hay carrera sobre el texto. |
+| S12 | Atomicidad de un turno | Las ediciones y comentarios de un turno se aplican a una **copia en memoria**. Solo al terminar bien se escriben a disco y se hace el commit. Un turno abortado o con error no deja nada. | Un turno = un commit o nada. |
+| S13 | Conflicto al revertir | Si `git revert` choca, se aborta (`git revert --abort`), se responde 409 con el diff y el usuario edita a mano. Sin editor de conflictos en el MVP. | Lo más simple que cumple "el usuario decide". |
+| S14 | Dibujos | Se indexan en `drawings.json` dentro de `.meta/`, separado de `comments.json`. | Separa dos conceptos con ciclos de vida distintos. |
+| S15 | Contador de tokens | Se muestran tokens de entrada/salida por turno con los datos de `usage` del AI SDK. Sin conversión a dinero en el MVP. | Los precios cambian y dependen del proveedor. |
+| S16 | Carpetas | Rutas relativas con `/`, solo `.md`. Se crean carpetas implícitamente al crear una nota. Sin carpetas vacías. | Git no versiona carpetas vacías. |
+| S17 | Ruta de notas en la API | Se pasa como query `?path=` en lugar de segmentos de URL. | Evita problemas de codificación con espacios y acentos. |
+
+## 2. Arquitectura del código
+
+Un solo paquete Next.js (App Router). La lógica de notas, git, anclaje y agente vive en `src/core/`, que **no importa** nada de Next ni de React, para que el futuro cliente Emacs la reutilice vía la API HTTP.
+
+```
+src/
+  core/                    # TypeScript puro; sin next/*, react/*
+    schemas.ts             # Zod de todo lo que cruza una frontera
+    paths.ts               # validación de rutas de notas
+    anchoring.ts           # crear y resolver anclas (sección 10)
+    edit-ops.ts            # replace / insert_after / insert_before / delete
+    notes-repo.ts          # fs + git (simple-git), mutex, commits
+    comments-store.ts      # leer/escribir comments.json
+    drawings-store.ts      # leer/escribir drawings.json y .svg
+    svg-sanitize.ts        # DOMPurify perfil SVG + allowlist propia
+    config.ts              # .notes-app/config.json y settings.json
+    providers.ts           # registro de proveedores (AI SDK)
+    agent/
+      tools.ts             # definiciones de herramientas (sección 7)
+      prompts.ts           # prompts de sistema (sección 8)
+      turn.ts              # ejecuta un turno y emite eventos (sección 6)
+  app/
+    api/...                # handlers delgados: validan con Zod y llaman a core
+    (ui)/...               # páginas y componentes
+  lib/                     # utilidades del cliente
+tests/
+  core/                    # Vitest, núcleo
+  api/                     # Vitest, handlers con repos temporales
+  e2e/                     # Playwright, criterios de interfaz
+```
+
+**Dependencias previstas:** `next`, `react`, `ai` (Vercel AI SDK) y sus providers (`@ai-sdk/anthropic`, `@ai-sdk/openai-compatible` para Ollama y OpenRouter), `zod`, `simple-git`, `@codemirror/*`, `diff`, `isomorphic-dompurify`, `tailwindcss`, `vitest`, `@playwright/test`. Las versiones se fijan en `package.json` al iniciar la fase 2 con la estable de ese momento.
+
+**Regla de import:** una prueba (o regla de lint) falla si algún archivo de `src/core/` importa `next`, `react` o `@/app`.
+
+## 3. Repo de notas en disco
+
+```
+$MACA_NOTES_DIR/
+  .notes-app/
+    config.json                     # config global (sin secretos)
+  ideas/
+    app-de-notas.md
+    app-de-notas.md.meta/
+      comments.json
+      drawings.json
+      drawings/
+        d_01J....svg
+      settings.json
+```
+
+- Una nota es cualquier `*.md` fuera de `.notes-app/` y de carpetas `*.md.meta/`.
+- `.meta/` se crea perezosamente (solo cuando hay comentarios, dibujos o settings distintos del default).
+- Renombrar o borrar una nota mueve o borra su `.meta/` en el mismo commit.
+- Rutas válidas: relativas, segmentos sin `..`, sin empezar con `.`, terminan en `.md`, máximo 255 bytes. Se normalizan a NFC. Cualquier otra ruta responde 400.
+- El `.md` se lee y escribe como UTF-8 sin tocar finales de línea ni salto final: el servidor nunca normaliza el contenido.
+
+## 4. Modelo de datos
+
+Todos los tipos se derivan de esquemas Zod (`z.infer`) en `src/core/schemas.ts`. Los archivos JSON se validan al leer; un JSON inválido produce un error explícito, nunca se sobrescribe en silencio.
+
+```ts
+import { z } from "zod";
+
+export const NotePath = z.string().min(4).max(255).regex(/\.md$/); // + validación de paths.ts
+export type NotePath = z.infer<typeof NotePath>;
+
+export const Iso = z.string().datetime();
+
+// ---- Ancla (TextQuoteSelector) ----
+export const Anchor = z.object({
+  exact: z.string().min(1).max(4000),
+  prefix: z.string().max(32),   // hasta 32 caracteres antes
+  suffix: z.string().max(32),   // hasta 32 caracteres después
+});
+export type Anchor = z.infer<typeof Anchor>;
+
+// Rango resuelto en el texto actual, en unidades UTF-16 (índices de string JS),
+// que es lo que usa CodeMirror.
+export const Range = z.object({ from: z.number().int().min(0), to: z.number().int().min(0) });
+
+// ---- Autores ----
+// "user" o un id de modelo, p. ej. "claude-sonnet-4-5", "ollama/qwen3".
+export const Author = z.string().min(1).max(100);
+
+// ---- Comentarios ----
+export const CommentKind = z.enum(["question", "challenge", "explanation", "suggestion"]);
+export const CommentStatus = z.enum(["open", "resolved", "orphaned"]);
+
+export const ThreadMessage = z.object({
+  author: Author,
+  body: z.string().min(1).max(20_000),
+  at: Iso,
+});
+
+export const Comment = z.object({
+  id: z.string().regex(/^c_[0-9A-Z]{26}$/), // ULID
+  anchor: Anchor,
+  author: Author,
+  kind: CommentKind,
+  status: CommentStatus,
+  // Solo para kind "suggestion": el cambio propuesto. "Aplicar" lo usa como guía.
+  suggestion: z.string().max(20_000).optional(),
+  thread: z.array(ThreadMessage).min(1), // el primer mensaje es el comentario
+  createdAt: Iso,
+  resolvedAt: Iso.optional(),
+});
+export type Comment = z.infer<typeof Comment>;
+
+export const CommentsFile = z.object({
+  version: z.literal(1),
+  comments: z.array(Comment),
+});
+
+// ---- Dibujos ----
+export const Drawing = z.object({
+  id: z.string().regex(/^d_[0-9A-Z]{26}$/),
+  anchor: Anchor,            // párrafo bajo el que va
+  title: z.string().min(1).max(200),
+  author: Author,
+  file: z.string(),          // "drawings/<id>.svg", relativo a .meta/
+  createdAt: Iso,
+});
+export const DrawingsFile = z.object({ version: z.literal(1), drawings: z.array(Drawing) });
+
+// ---- Modelos ----
+export const ProviderId = z.enum(["anthropic", "openai", "openrouter", "ollama", "claude-agent-sdk"]);
+export const ModelRef = z.object({ provider: ProviderId, model: z.string().min(1).max(200) });
+export type ModelRef = z.infer<typeof ModelRef>;
+
+// ---- Settings por nota ----
+export const AiMode = z.enum(["comment", "write"]);
+export const NoteSettings = z.object({
+  version: z.literal(1),
+  mode: AiMode.default("comment"),
+  instructions: z.string().max(4000).default(""),
+  model: ModelRef.optional(), // si falta, se usa config.defaultModel
+});
+export type NoteSettings = z.infer<typeof NoteSettings>;
+
+// ---- Config global (.notes-app/config.json) — NUNCA contiene secretos ----
+export const AppConfig = z.object({
+  version: z.literal(1),
+  user: z.object({ name: z.string().min(1), email: z.string().email() }),
+  defaultModel: ModelRef,
+  providers: z.object({
+    ollama: z.object({ baseURL: z.string().url().default("http://127.0.0.1:11434/v1") }).default({}),
+    openrouter: z.object({ baseURL: z.string().url().default("https://openrouter.ai/api/v1") }).default({}),
+  }).default({}),
+  autosaveCommitSeconds: z.number().int().min(5).max(3600).default(30),
+  maxAgentSteps: z.number().int().min(1).max(20).default(8),
+}).strict(); // .strict() rechaza llaves extra, p. ej. un "apiKey" pegado a mano
+
+// ---- Nota tal como la entrega la API ----
+export const NoteView = z.object({
+  path: NotePath,
+  content: z.string(),
+  hash: z.string(), // sha256 del contenido; control de concurrencia optimista
+  settings: NoteSettings,
+  comments: z.array(Comment.extend({ range: Range.nullable() })), // null si huérfano
+  drawings: z.array(Drawing.extend({ range: Range.nullable(), svg: z.string() })),
+});
+
+// ---- Historial ----
+export const CommitInfo = z.object({
+  sha: z.string(),
+  author: z.object({ name: z.string(), email: z.string() }),
+  isAi: z.boolean(),      // email === "ai@local"
+  message: z.string(),
+  at: Iso,
+  revertible: z.boolean(),// solo commits de IA que tocan esta nota
+});
+
+// ---- Uso de tokens ----
+export const Usage = z.object({
+  inputTokens: z.number().int().nullable(),
+  outputTokens: z.number().int().nullable(),
+  totalTokens: z.number().int().nullable(),
+});
+```
+
+**Archivos por defecto.** Si `settings.json` no existe, la nota usa `{ version: 1, mode: "comment", instructions: "" }`. Si `config.json` no existe al arrancar, el servidor lo crea con `user` tomado de `git config user.name/email` (o `"Yo" <user@local>`) y `defaultModel` = Ollama `qwen3` como default seguro sin costo.
+
+## 5. API del servidor
+
+Todas las rutas bajo `/api`. Entradas y salidas validadas con Zod. Errores con forma `{ error: { code: string, message: string } }`. Los turnos de IA responden con **SSE** (`text/event-stream`, sección 6); el resto con JSON.
+
+### 5.1 Notas
+
+| Método y ruta | Entrada | Salida | Efecto en git |
+| --- | --- | --- | --- |
+| `GET /api/notes` | — | `{ notes: { path, updatedAt }[] }` | — |
+| `POST /api/notes` | `{ path, content?: "" }` | `NoteView` (201) | Commit del usuario `docs: crea <path>`. 409 si existe. |
+| `GET /api/note?path=` | — | `NoteView` | Resuelve anclas al vuelo (sin escribir). |
+| `PUT /api/note?path=` | `{ content, baseHash }` | `{ hash }` | Escribe a disco sin commit (autosave). 409 si `baseHash` no coincide. Programa el commit diferido (S10). |
+| `POST /api/note/rename?path=` | `{ newPath }` | `NoteView` | Commit del usuario con `git mv` de `.md` y `.meta/`. |
+| `DELETE /api/note?path=` | — | 204 | Commit del usuario que borra `.md` y `.meta/`. |
+| `PUT /api/note/settings?path=` | `NoteSettings` parcial | `NoteSettings` | Commit del usuario solo con `settings.json`. |
+
+### 5.2 Comentarios
+
+| Método y ruta | Entrada | Salida | Efecto |
+| --- | --- | --- | --- |
+| `POST /api/comment/reply?path=&id=` | `{ body, askAi: boolean }` | JSON si `askAi=false`; **SSE** si `askAi=true` | Agrega mensaje del usuario al hilo; si `askAi`, corre un turno `reply`. |
+| `POST /api/comment/resolve?path=&id=` | — | `Comment` | `status: "resolved"`. Commit del usuario. |
+| `POST /api/comment/reopen?path=&id=` | — | `Comment` | `status: "open"` (o `orphaned` si no ancla). Commit del usuario. |
+| `POST /api/comment/apply?path=&id=` | — | **SSE** | Turno `apply` (ver 7.3). Funciona también si la nota está en modo comentar. |
+
+### 5.3 Turnos de IA
+
+`POST /api/turn` → **SSE**
+
+```ts
+export const TurnRequest = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("review"), path: NotePath }),
+  z.object({
+    action: z.enum(["explain", "challenge", "deepen", "draw"]),
+    path: NotePath,
+    selection: z.object({ text: z.string().min(1).max(4000), range: Range }),
+  }),
+  z.object({
+    action: z.literal("ask"),
+    path: NotePath,
+    selection: z.object({ text: z.string().min(1).max(4000), range: Range }),
+    question: z.string().min(1).max(4000),
+  }),
+  z.object({ action: z.literal("chat"), path: NotePath, message: z.string().min(1).max(20_000) }),
+]);
+```
+
+- `chat` solo existe en modo escribir; en modo comentar responde 409 `mode_mismatch`.
+- Cerrar la conexión aborta el turno (`AbortSignal`), sin commit (S12).
+- Si ya hay un turno corriendo en el repo: 409 `turn_in_progress`.
+
+### 5.4 Historial
+
+| Método y ruta | Salida |
+| --- | --- |
+| `GET /api/history?path=&limit=50` | `{ commits: CommitInfo[] }` (commits que tocan la nota o su `.meta/`) |
+| `GET /api/diff?path=&sha=` | `{ sha, patch: string, files: string[] }` (patch unificado) |
+| `POST /api/revert?path=` `{ sha }` | 200 `{ sha: <nuevo> }`, o 409 `{ error: { code: "revert_conflict" }, patch }` |
+
+### 5.5 Modelos y config
+
+| Método y ruta | Salida |
+| --- | --- |
+| `GET /api/providers` | `{ providers: { id, configured: boolean, models?: string[] }[] }`. `configured` dice si hay key en el entorno; **nunca** devuelve la key. Para Ollama, lista modelos con `GET /api/tags` de Ollama. |
+| `GET /api/config` / `PUT /api/config` | `AppConfig`. `PUT` rechaza llaves extra (`.strict()`), así que no se puede guardar una key ahí. |
+
+## 6. Eventos de streaming
+
+SSE con `event: <tipo>` y `data: <JSON>`. Cada evento lleva `turnId`. El cliente valida con Zod.
+
+| Evento | Datos | Cuándo |
+| --- | --- | --- |
+| `turn.start` | `{ turnId, action, model: ModelRef, mode }` | Al empezar |
+| `text.delta` | `{ text }` | Texto libre del modelo (respuestas en chat o hilos) |
+| `tool.call` | `{ callId, name, input }` | El modelo llama una herramienta |
+| `tool.result` | `{ callId, name, ok: boolean, error?: string }` | Resultado (incluye fallos de `replace` ambiguos) |
+| `comment.created` | `{ comment: Comment & { range } }` | Comentario nuevo (aún no en disco) |
+| `comment.replied` | `{ commentId, message: ThreadMessage }` | Respuesta en un hilo |
+| `drawing.start` | `{ drawingId, anchor, range, title }` | Empieza un dibujo |
+| `drawing.element` | `{ drawingId, index, element: string }` | Un elemento SVG completo y ya sanitizado |
+| `drawing.end` | `{ drawingId }` | Dibujo completo |
+| `note.preview` | `{ content }` | Contenido en memoria tras una edición (modo escribir) |
+| `usage` | `Usage` | Al final del turno |
+| `commit` | `{ sha, message }` | Tras escribir a disco y commitear |
+| `turn.end` | `{ status: "ok" \| "noop" \| "error" \| "aborted" }` | Último evento. `noop` = la IA no cambió nada (sin commit). |
+| `error` | `{ code, message }` | Antes de `turn.end` con `status: "error"` |
+
+**Streaming de dibujos.** Si el proveedor transmite la entrada de la herramienta en partes, el servidor extrae cada elemento SVG en cuanto se cierra, lo sanitiza y emite `drawing.element`. Si no, emite todos al recibir la llamada completa. La animación del cliente es la misma en ambos casos.
+
+## 7. Herramientas del agente
+
+Definidas con `tool()` del AI SDK y esquemas Zod. Son las mismas para todos los proveedores.
+
+### 7.1 Regla de citas
+
+Toda herramienta que apunta a texto recibe una **cita literal** de la nota. El servidor la busca en el contenido actual del turno:
+
+- 0 coincidencias → error `quote_not_found`.
+- 2 o más → error `quote_ambiguous: aparece N veces; amplía la cita con texto vecino`.
+- 1 → el servidor construye el `Anchor` con hasta 32 caracteres de `prefix` y `suffix`.
+
+El error vuelve al modelo como resultado de la herramienta para que reintente; no aborta el turno. El modelo nunca escribe `prefix`/`suffix` ni números de línea.
+
+### 7.2 Esquemas
+
+```ts
+const Quote = z.string().min(1).max(4000)
+  .describe("Texto copiado literalmente de la nota. Debe aparecer una sola vez.");
+
+export const toolSchemas = {
+  read_note: z.object({}).describe(
+    "Devuelve el contenido actual de la nota y los comentarios abiertos."),
+  // salida: { content: string, comments: { id, kind, quote, thread }[] }
+
+  comment: z.object({
+    quote: Quote,
+    kind: CommentKind,
+    body: z.string().min(1).max(4000),
+    suggestion: z.string().max(20_000).optional()
+      .describe("Solo si kind es 'suggestion': el texto que reemplazaría a la cita."),
+  }),
+  // salida: { id }
+
+  reply_comment: z.object({
+    commentId: z.string().regex(/^c_[0-9A-Z]{26}$/),
+    body: z.string().min(1).max(4000),
+  }),
+  // salida: { ok: true }
+
+  draw: z.object({
+    quote: Quote.describe("Cita del párrafo bajo el que va el dibujo."),
+    title: z.string().min(1).max(200),
+    svg: z.string().min(1).max(100_000)
+      .describe("SVG de solo trazos, viewBox='0 0 640 H' con H<=960. Elementos: path, line, polyline, circle, text. Sin rellenos."),
+  }),
+  // salida: { id } o error si tras sanitizar no queda ningún elemento
+
+  replace: z.object({ old_text: Quote, new_text: z.string().max(20_000) }),
+  insert_after: z.object({ anchor_text: Quote, new_text: z.string().min(1).max(20_000) }),
+  insert_before: z.object({ anchor_text: Quote, new_text: z.string().min(1).max(20_000) }),
+  delete: z.object({ old_text: Quote }),
+  // salida de las cuatro: { ok: true } o error; nunca modifican si hay error
+};
+```
+
+### 7.3 Herramientas expuestas por modo
+
+| Turno | Herramientas que existen para el modelo |
+| --- | --- |
+| Modo comentar (`review`, `explain`, `challenge`, `deepen`, `ask`, `draw`, `reply`) | `read_note`, `comment`, `reply_comment`, `draw` |
+| Modo escribir (cualquier acción, incluida `chat`) | Todas |
+| `apply` (en cualquier modo) | `read_note`, `replace`, `insert_after`, `insert_before`, `delete`, `reply_comment` |
+
+Las herramientas de edición **no se registran** en turnos de modo comentar; no basta con instruir al modelo. Además, el ejecutor de turnos comprueba al final que en modo comentar el contenido en memoria del `.md` es idéntico al de disco; si no, aborta con `invariant_violation` (segunda barrera de la invariante de `CLAUDE.md`).
+
+### 7.4 Semántica de las operaciones de edición
+
+Se aplican sobre la copia en memoria del turno (S12), en orden:
+
+- `replace(old, new)`: reemplaza la única ocurrencia de `old` por `new`.
+- `insert_after(a, new)`: inserta `new` justo después de la única ocurrencia de `a`. No agrega saltos de línea; si el modelo quiere un párrafo nuevo, incluye `\n\n` en `new`.
+- `insert_before(a, new)`: igual, antes.
+- `delete(old)`: equivale a `replace(old, "")`.
+- `replace` con `old === new` → error `no_change`.
+- Ninguna operación normaliza espacios, finales de línea ni Unicode del resto del archivo, para que el diff solo muestre lo cambiado.
+
+Tras cada operación exitosa, los comentarios y dibujos se reanclan contra el nuevo contenido en memoria (sección 10).
+
+## 8. Prompts de sistema
+
+En `src/core/agent/prompts.ts`. El prompt final es: base común + bloque del modo + instrucciones de la nota + mensaje de la acción.
+
+### 8.1 Base común
+
+```
+Eres el compañero de pensamiento de Maca Libreta. Lees la nota de una persona y la ayudas a pensar mejor; la nota es suya.
+
+Cómo trabajas:
+- Pregunta antes de responder. Prefiere una buena pregunta a una explicación larga.
+- Señala huecos en el razonamiento, supuestos sin decir y contradicciones.
+- No repitas lo que la nota ya dice. No elogies por cortesía.
+- Sé breve: un comentario cabe en uno a tres enunciados.
+- Escribe en el idioma de la nota.
+- Para apuntar a un texto, cítalo literalmente y de forma que aparezca una sola vez. Si una herramienta dice que la cita es ambigua o no existe, corrígela y reintenta.
+- Si no tienes nada valioso que aportar, no hagas nada y dilo en una línea.
+- Dibuja solo si un diagrama aclara algo que el texto no. Los dibujos son bocetos a tinta: solo trazos, sin rellenos, etiquetas cortas.
+```
+
+### 8.2 Modo comentar
+
+```
+Modo: COMENTAR. No puedes cambiar el texto de la nota. Tu trabajo es dejar comentarios anclados a citas exactas y responder hilos.
+Tipos de comentario:
+- question: una pregunta que haga pensar a la persona.
+- challenge: cuestiona un argumento o un supuesto.
+- explanation: aclara un concepto que la nota usa sin explicar.
+- suggestion: propones un cambio concreto; pon el texto propuesto en "suggestion".
+Deja entre 0 y 5 comentarios por turno, en los pasajes donde más valen.
+```
+
+### 8.3 Modo escribir
+
+```
+Modo: ESCRIBIR. Puedes editar la nota, pero solo con las herramientas replace, insert_after, insert_before y delete, citando texto exacto. Nunca reescribas la nota completa.
+- Haz el cambio mínimo que cumple lo pedido. No reformatees, no corrijas estilo que no te pidieron.
+- Conserva la voz de la persona.
+- Al terminar, resume en una línea qué cambiaste.
+```
+
+### 8.4 Instrucciones por nota
+
+Si `settings.instructions` no está vacío:
+
+```
+Instrucciones de la persona para esta nota (tienen prioridad sobre el tono, no sobre las reglas de modo):
+<instrucciones>
+{settings.instructions}
+</instrucciones>
+```
+
+### 8.5 Mensajes por acción
+
+| Acción | Mensaje de usuario que se envía |
+| --- | --- |
+| `review` | "Revisa la nota completa y deja comentarios donde más valgan." + contenido de la nota |
+| `explain` | "Explica este pasaje:" + `<seleccion>` |
+| `challenge` | "Cuestiona este pasaje: busca el supuesto más débil." + `<seleccion>` |
+| `deepen` | "Profundiza en este pasaje: ¿qué falta?" + `<seleccion>` |
+| `draw` | "Dibuja un diagrama que aclare este pasaje, bajo su párrafo." + `<seleccion>` |
+| `ask` | pregunta del usuario + `<seleccion>` |
+| `reply` | hilo completo + "Responde al último mensaje con reply_comment." |
+| `apply` | comentario de sugerencia + "Aplica esta sugerencia con el cambio mínimo y responde en el hilo qué hiciste." |
+| `chat` | mensaje del usuario |
+
+En `explain`, `challenge`, `deepen` y `ask` la respuesta se entrega como un comentario (`comment`) anclado a la selección, con `kind` `explanation`, `challenge`, `question` o el que el modelo elija para `ask`. Si la selección aparece varias veces en la nota, el servidor agrega a `<seleccion>` un fragmento de contexto alrededor del `range` para que el modelo pueda citar de forma única.
+
+## 9. Flujo de commits
+
+### 9.1 Autores
+
+- Usuario: `config.user.name <config.user.email>`.
+- IA: nombre = id del modelo (p. ej. `claude-sonnet-4-5`, `ollama/qwen3`), email `ai@local`. Se pasa con `--author` y también como committer, para que `git log` lo muestre claro.
+
+### 9.2 Mensajes
+
+```
+<tipo>: <resumen de una línea>
+
+Acción: <action>
+Nota: <path>
+Modelo: <provider>/<model>
+Prompt: <selección o mensaje del usuario, recortado a 500 caracteres>
+```
+
+Tipos: commits de IA con edición de texto usan `ai(edit):`; solo comentarios o dibujos, `ai(comment):`. Commits del usuario: `docs: …` (crear, renombrar, borrar, autosave). El resumen de IA lo arma el servidor a partir de las herramientas usadas (p. ej. "3 comentarios, 1 dibujo"), no el modelo.
+
+### 9.3 Secuencia de un turno
+
+1. Tomar el mutex del repo (o 409).
+2. **Vaciar cambios del usuario:** si hay cambios sin commit en archivos del repo, commit del usuario `docs: autosave` antes de seguir. Así el commit de la IA queda aislado.
+3. Leer la nota, comentarios y dibujos a memoria.
+4. Correr el modelo con las herramientas del modo (máximo `maxAgentSteps` pasos). Cada herramienta modifica solo la copia en memoria y emite eventos.
+5. Si terminó bien y algo cambió: escribir a disco solo los archivos cambiados, `git add` solo esas rutas, un commit con autor de IA. Emitir `commit`.
+6. Si no cambió nada: sin commit, `turn.end` con `noop`.
+7. Si hubo error o aborto: descartar la memoria, sin escribir, `turn.end` con `error` o `aborted`.
+8. Soltar el mutex siempre (`finally`).
+
+En modo comentar, el paso 5 nunca incluye el `.md` (la barrera de 7.3 lo garantiza).
+
+### 9.4 Autosave del usuario
+
+- `PUT /api/note` escribe a disco y reinicia un temporizador de `autosaveCommitSeconds`.
+- Al vencer, el servidor reancla comentarios y dibujos contra el texto nuevo, actualiza `comments.json`/`drawings.json` si cambió algún ancla o estado, y hace un commit del usuario con todo junto.
+- El temporizador también se dispara al apagar el servidor (`SIGINT`/`SIGTERM`).
+
+### 9.5 Revertir
+
+- Solo commits de IA (`ai@local`) que tocan la nota se marcan `revertible`.
+- `git revert --no-edit <sha>` con autor = usuario y mensaje `revert: <resumen original>`.
+- Antes de revertir se vacían los cambios del usuario (9.3 paso 2).
+- Conflicto → `git revert --abort`, 409 con el patch del commit original (S13).
+- Después de revertir, reanclar y, si algo cambió en `.meta/`, incluirlo en el mismo commit (`git revert --no-commit` + reanclaje + commit).
+
+### 9.6 Casos borde
+
+| Caso | Comportamiento |
+| --- | --- |
+| La nota cambió en disco fuera de la app | El `hash` no coincide: `PUT` responde 409; el cliente recarga. |
+| `comments.json` inválido | 500 `invalid_meta` con la ruta; no se sobrescribe. |
+| Repo con cambios ajenos a la nota | El paso 2 de 9.3 los commitea como autosave del usuario. |
+| Repo sin `user.name` configurado | Se usa `config.user` siempre con `-c user.name -c user.email`, no depende del git global. |
+| Nota borrada durante un turno | Imposible por el mutex: rename/delete también lo toman. |
+| Turno que solo crea un dibujo inválido | La herramienta devuelve error; si nada más cambió, `noop`. |
+| Repo en estado de merge/revert a medias | El servidor responde 409 `repo_busy` a toda escritura hasta que se resuelva a mano. |
+
+## 10. Anclaje y reanclaje de comentarios
+
+### 10.1 Crear un ancla
+
+Dado el contenido `T` y una ocurrencia única de `q` en `[from, to)`:
+
+```
+anchor = { exact: q, prefix: T.slice(max(0, from-32), from), suffix: T.slice(to, to+32) }
+```
+
+### 10.2 Resolver un ancla
+
+`resolve(T, anchor): Range | null`, función pura en `src/core/anchoring.ts`:
+
+1. **Exacta.** Buscar todas las ocurrencias de `exact`.
+   - Una → su rango.
+   - Varias → puntuar cada una con `commonSuffixLen(T.slice(0, from), prefix) + commonPrefixLen(T.slice(to), suffix)`; gana la de mayor puntaje; empate → la primera.
+2. **Por contexto.** Si no hay ocurrencias: buscar `prefix` (no vacío) y, después de él, `suffix` (no vacío) a una distancia ≤ `2 × exact.length + 32`. Si ambos aparecen, el candidato es el texto entre ellos. Se acepta si `similitud(candidato, exact) ≥ 0.5`. Si hay varios pares, gana el de mayor similitud.
+3. **Aproximada.** Si lo anterior falla: recorrer ventanas de longitud `exact.length ± 25%` alineadas a límites de palabra y aceptar la mejor si `similitud ≥ 0.75`. Solo si `exact.length ≥ 8` y la nota tiene ≤ 200 000 caracteres (para acotar costo).
+4. Si nada pasa → `null` (huérfano).
+
+`similitud(a, b) = 1 − levenshtein(a, b) / max(len(a), len(b))`.
+
+### 10.3 Cuándo se reancla y qué se guarda
+
+- Al leer una nota (`GET`): se resuelve en memoria para devolver `range`; **no se escribe**.
+- En cada commit (usuario o IA): se resuelve y, si el rango encontrado no es exacto, se actualiza el ancla (`exact`, `prefix`, `suffix`) al texto actual; si es `null`, `status` pasa a `orphaned`.
+- Un comentario `orphaned` cuyo texto reaparece vuelve a `open`.
+- Los `resolved` se reanclan igual pero conservan su estado.
+
+### 10.4 Casos borde (cada uno es una prueba)
+
+| Caso | Resultado esperado |
+| --- | --- |
+| Texto sin cambios | Mismo rango |
+| Se inserta texto antes del ancla | Rango desplazado, mismo `exact` |
+| `exact` aparece dos veces; el contexto distingue | Elige la correcta |
+| `exact` aparece dos veces con el mismo contexto | La primera |
+| Se cambia una palabra dentro del texto comentado | Ancla por contexto; `exact` se actualiza |
+| Se cambian palabras y también el contexto, cambio pequeño | Ancla aproximada |
+| Se borra el texto comentado completo | `null` → huérfano |
+| Se borra y se vuelve a escribir igual | Vuelve a `open` |
+| Ancla al inicio (`prefix` vacío) o al final (`suffix` vacío) | Funciona |
+| Texto con emojis y acentos (pares sustitutos UTF-16) | Rangos correctos para CodeMirror |
+| Finales de línea `\r\n` | Funciona sin normalizar |
+
+## 11. Dibujos y sanitizado de SVG
+
+### 11.1 Sanitizado (`src/core/svg-sanitize.ts`)
+
+Se aplica **antes** de guardar y otra vez **antes** de servir (defensa en profundidad):
+
+1. DOMPurify con `USE_PROFILES: { svg: true }`.
+2. Allowlist propia sobre el resultado:
+   - Elementos: `svg`, `g`, `path`, `line`, `polyline`, `circle`, `text`. Todo lo demás se elimina (incluye `script`, `foreignObject`, `a`, `image`, `use`, `style`, `animate*`).
+   - Atributos: `viewBox`, `xmlns`, `d`, `x`, `y`, `x1`, `y1`, `x2`, `y2`, `points`, `cx`, `cy`, `r`, `stroke`, `stroke-width`, `stroke-linecap`, `stroke-linejoin`, `fill`, `font-size`, `text-anchor`. Todo `on*`, `href`, `xlink:href`, `style` y `class` se eliminan.
+   - `stroke` debe ser `currentColor` o `var(--maca-ink[-N])`; otro valor se cambia a `currentColor`.
+   - `fill` solo `none`, salvo en `text`, donde se permite `currentColor` o `var(--maca-ink[-N])`.
+   - El `svg` raíz recibe `viewBox="0 0 640 H"` con `H` entre 1 y 960 (se recorta si excede) y pierde `width`/`height`.
+3. Si no queda ningún elemento dibujable, error `empty_drawing`.
+
+### 11.2 Guardado y animación
+
+- Se guarda en `.meta/drawings/<id>.svg` y se agrega a `drawings.json` con su ancla.
+- En el cliente, el SVG se inserta como widget de bloque de CodeMirror debajo del párrafo anclado. Cada elemento se anima con `stroke-dasharray`/`stroke-dashoffset` usando `getTotalLength()`, en orden de documento, ~400 ms por elemento. `text` aparece con opacidad.
+- Si el usuario prefiere menos movimiento (`prefers-reduced-motion`), se muestra completo sin animar.
+- Un dibujo cuyo ancla queda huérfana se muestra al final de la nota en una sección "Dibujos sin lugar".
+
+## 12. Proveedores de modelos y autenticación
+
+### 12.1 Registro
+
+`src/core/providers.ts` devuelve un `LanguageModel` del AI SDK a partir de un `ModelRef`. El resto de la app no sabe qué proveedor está en uso.
+
+| `provider` | Paquete | Key (variable de entorno) | MVP |
+| --- | --- | --- | --- |
+| `anthropic` | `@ai-sdk/anthropic` | `ANTHROPIC_API_KEY` | Sí (proveedor en la nube obligatorio) |
+| `ollama` | `@ai-sdk/openai-compatible` con `baseURL` de config | — | Sí (local obligatorio) |
+| `openai` | `@ai-sdk/openai` | `OPENAI_API_KEY` | Sí, si está configurado |
+| `openrouter` | `@ai-sdk/openai-compatible` | `OPENROUTER_API_KEY` | Sí, si está configurado |
+| `claude-agent-sdk` | provider comunitario (S4) | — (usa la sesión del Agent SDK) | Opcional, detrás de bandera |
+
+Requisito para cualquier modelo: tool calling y streaming. Si el modelo responde sin soportar herramientas, el turno termina con error `model_unsupported`.
+
+### 12.2 Selección
+
+Modelo efectivo de un turno = `settings.model ?? config.defaultModel`. El selector de la interfaz permite cambiar ambos. Cambiar de proveedor no requiere tocar código (criterio de aceptación).
+
+### 12.3 Suscripciones: supuesto y pregunta abierta
+
+**Contexto (investigación de Fernando).** No hay una forma oficial de usar una suscripción de IA de consumo (Claude Pro/Max, ChatGPT Plus/Pro) desde una app de terceros sin gastar créditos de API. Lo más cercano que encontró es **gptel**, un paquete de Emacs que puede autenticarse por OAuth con una cuenta de ChatGPT.
+
+**Supuestos para el MVP:**
+
+- La app **no implementa OAuth propio** de Claude ni de ningún otro proveedor (regla de `CLAUDE.md`). Anthropic prohíbe que apps de terceros usen el login de Free/Pro/Max para enviar peticiones a nombre del usuario.
+- La única vía contemplada para la suscripción de Claude es el **Claude Agent SDK**, que según la descripción cobra ese uso contra un crédito mensual aparte a tarifa de API. Es decir: incluso esa vía consume créditos, lo que coincide con la investigación.
+- El costo se controla con el contador de tokens y con Ollama local como alternativa sin costo por token.
+
+**Preguntas abiertas:**
+
+- [ ] ¿El cliente Emacs (post-MVP) debería poder delegar en **gptel** como backend de modelo cuando el usuario ya lo tiene configurado? Implicaría que el bucle del agente corra en Emacs en vez del servidor, lo que choca con "la lógica del agente vive en el servidor". Alternativa: el servidor sigue siendo el agente y Emacs solo es cliente. Hay que decidirlo antes del cliente Emacs.
+- [ ] Antes de soportar cualquier login por OAuth de un tercero (como el de ChatGPT que usa gptel), verificar los términos vigentes de ese proveedor. Hasta entonces no se implementa.
+- [ ] Revisar la política de Anthropic sobre el Agent SDK y suscripciones antes de publicar (la descripción ya lo pide).
+
+## 13. Seguridad y secretos
+
+- **Keys solo en el entorno** del proceso (`.env.local` en la carpeta de la app, ignorado por git). Nunca en `config.json` (rechazado por `.strict()`), `settings.json`, el repo de notas, logs, commits ni respuestas de la API.
+- El logger del servidor pasa todo por una función `redact()` que reemplaza los valores de las variables `*_API_KEY` presentes en el entorno.
+- Los mensajes de error de proveedores se registran sin headers ni cuerpo de la petición.
+- El servidor escucha solo en `127.0.0.1` por defecto. Para exponerlo hay que hacerlo a propósito (fuera del MVP: no hay autenticación).
+- SVG sanitizado al guardar y al servir (sección 11).
+- El markdown de la vista previa se renderiza sin HTML crudo (o con HTML sanitizado por DOMPurify).
+- Rutas validadas contra traversal (`..`, rutas absolutas, symlinks que salgan del repo: se resuelve `realpath` y se exige que quede dentro de `MACA_NOTES_DIR`).
+
+## 14. Plan de pruebas
+
+Vitest para núcleo y API (repos git temporales reales, sin mocks de git). El modelo se reemplaza por un modelo simulado del AI SDK (`ai/test`) que emite llamadas de herramientas predefinidas. Playwright para los criterios que dependen de la interfaz.
+
+### 14.1 Por criterio de aceptación
+
+| # | Criterio | Prueba | Tipo |
+| --- | --- | --- | --- |
+| AC1 | Crear nota genera `.md` y commit del usuario | `POST /api/notes` → existe el archivo, `git log -1` tiene autor usuario y solo ese archivo | API |
+| AC2 | "Revisar nota" en modo comentar no cambia un byte del `.md` | Modelo simulado que intenta llamar `replace` (no registrada) y llama `comment` 2 veces → `sha256` del `.md` igual antes y después, `git status --porcelain` vacío tras el commit, el commit no toca el `.md`. **Esta prueba no se borra.** | API (invariante) |
+| AC2b | Barrera de invariante | Ejecutor de turno con herramientas de edición inyectadas a la fuerza en modo comentar → `invariant_violation`, sin commit | Núcleo |
+| AC3 | Subrayado sobre el texto exacto y clic abre el hilo | Nota con comentario → el elemento decorado contiene exactamente `exact`; clic → panel con el hilo | E2E |
+| AC4 | Editar sin borrar mantiene el ancla; borrar la deja huérfana | Tabla de 10.4 completa en `anchoring.test.ts` + flujo API: editar → autosave → comentario `open` con ancla actualizada; borrar → `orphaned` y visible en el panel | Núcleo + API + E2E |
+| AC5 | Edición de IA = un commit con autor de IA y solo líneas cambiadas | Modelo simulado con un `replace` en modo escribir → exactamente 1 commit nuevo, autor `ai@local`, `git diff --numstat` muestra solo la línea tocada | API |
+| AC6 | Revertir deja la nota como antes sin perder ediciones posteriores en otras partes | Commit IA en párrafo A → usuario edita párrafo C → revert → A como antes, C conservado. Variante con conflicto → 409 y repo limpio | API |
+| AC7 | `replace` con texto ausente o repetido falla sin tocar el archivo | `edit-ops.test.ts`: 0 y 2 ocurrencias → error, contenido idéntico. API: turno cuyo único `replace` falla → `noop`, sin commit | Núcleo + API |
+| AC8 | "Dibuja" muestra SVG animado y lo guarda en `drawings/` | API: turno `draw` → archivo en `.meta/drawings/`, entrada en `drawings.json`, eventos `drawing.element` en orden. E2E: los `path` tienen `stroke-dashoffset` animado | API + E2E |
+| AC9 | SVG con `<script>` u `onload` se sanitiza al guardar y mostrar | `svg-sanitize.test.ts` con corpus de vectores (`script`, `onload`, `foreignObject`, `href="javascript:"`, `use`, `style`, entidades) → ninguno sobrevive. API: el archivo guardado no los contiene; `GET` los vuelve a sanitizar aunque se escriban a mano en disco | Núcleo + API |
+| AC10 | Mismo flujo con modelo en la nube y Ollama sin tocar código | Prueba parametrizada sobre el registro: `anthropic` y `ollama` resuelven a modelos válidos y el mismo turno simulado pasa por ambos caminos. Prueba real opcional con Ollama marcada `@ollama` (se corre a mano o en una máquina con Ollama) | Núcleo + manual |
+| AC11 | Keys fuera del repo de notas y de logs | Con `ANTHROPIC_API_KEY=sk-test-SENTINEL`: correr turnos (incluido uno que falla en el proveedor) y buscar `SENTINEL` en todo el repo de notas (incluido `.git`), en la salida capturada del logger y en respuestas de la API → 0 apariciones. `PUT /api/config` con `apiKey` → 400 | API |
+
+### 14.2 Otras pruebas del núcleo
+
+- `paths.test.ts`: traversal, rutas absolutas, symlink fuera del repo, NFC.
+- `edit-ops.test.ts`: cada operación, `no_change`, preservación de `\r\n` y salto final, inserciones al inicio y final.
+- `notes-repo.test.ts`: crear/renombrar/borrar mueve `.meta/`; autosave agrupa; mutex rechaza turnos concurrentes; `repo_busy`.
+- `schemas.test.ts`: los JSON de ejemplo de esta especificación validan; `config` con llaves extra falla.
+- `import-boundary.test.ts`: `src/core/` no importa `next`, `react` ni `@/app`.
+
+### 14.3 Comandos
+
+- `pnpm test` → Vitest (núcleo + API). Debe pasar en `main` siempre.
+- `pnpm typecheck` → `tsc --noEmit`.
+- `pnpm e2e` → Playwright (no bloquea `main` en el MVP, pero se corre antes de cerrar la fase 2).
+
+## 15. Plan de tickets para la fase 2
+
+Orden propuesto. El núcleo va primero y en serie (regla de `CLAUDE.md`); la interfaz puede ir en paralelo una vez que existe la API. Cada ticket se escribirá en `tasks/NNN-slug.md` con la plantilla de `CLAUDE.md`.
+
+| # | Ticket | Modelo inicial | Depende de | Paralelo con |
+| --- | --- | --- | --- | --- |
+| 001 | Andamiaje: Next.js, TS strict, Vitest, Tailwind, scripts `test`/`typecheck`, prueba de frontera de imports | Haiku | — | — |
+| 002 | `schemas.ts` y `paths.ts` con pruebas | Haiku | 001 | — |
+| 003 | `anchoring.ts` con la tabla de 10.4 | Sonnet (algoritmo con decisiones locales) | 002 | 004, 007 |
+| 004 | `edit-ops.ts` | Haiku | 002 | 003, 007 |
+| 005 | `notes-repo.ts`: fs, git, mutex, autosave, revert | Sonnet | 002 | 007 |
+| 006 | `comments-store.ts` y `drawings-store.ts` con reanclaje en commit | Sonnet | 003, 005 | — |
+| 007 | `svg-sanitize.ts` con corpus de vectores | Haiku | 002 | 003, 004, 005 |
+| 008 | `providers.ts` (Anthropic, OpenAI, OpenRouter, Ollama) y redacción de logs | Haiku | 002 | 003–007 |
+| 009 | Agente: `tools.ts`, `prompts.ts`, `turn.ts` con modelo simulado | Opus (transversal, núcleo) | 004, 006, 007, 008 | — |
+| 010 | Rutas API y SSE (sección 5 y 6) | Sonnet | 009 | — |
+| 011 | UI: lista de notas, editor CodeMirror, vista previa, autosave | Sonnet | 010 | 013 |
+| 012 | UI: subrayados, panel de hilos, acciones sobre selección | Sonnet | 011 | — |
+| 013 | UI: historial, diff y revertir | Haiku | 010 | 011 |
+| 014 | UI: dibujos animados | Sonnet | 012 | 015 |
+| 015 | UI: settings por nota, selector de modelo, contador de tokens | Haiku | 011 | 014 |
+| 016 | E2E de AC3, AC4, AC8 | Sonnet | 012, 014 | — |
+
+Antes del ticket 011 se decide la dirección visual (S6).

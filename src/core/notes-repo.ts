@@ -511,6 +511,7 @@ function defaultConfig(user: Person): AppConfig {
     providers: [{ id: "ollama", kind: "ollama", baseURL: "http://127.0.0.1:11434/v1" }],
     autosaveCommitSeconds: 30,
     maxAgentSteps: 8,
+    generation: {},
   };
 }
 

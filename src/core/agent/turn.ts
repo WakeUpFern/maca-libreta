@@ -1,6 +1,7 @@
 import { isStepCount, type LanguageModel, type LanguageModelUsage, streamText } from "ai";
 import { parseCommentsFile, serializeCommentsFile } from "../comments-store";
 import { parseDrawingsFile, serializeDrawingsFile } from "../drawings-store";
+import { generationSettings, modelKey } from "../generation";
 import { log, redact } from "../log";
 import { newUlid, parseMetaFile } from "../meta-file";
 import { AI_EMAIL, type FileChange, type NotesRepo, RepoError, sha256 } from "../notes-repo";
@@ -180,7 +181,11 @@ export async function runTurn(opts: {
 
       emit({ type: "turn.start", turnId, action: input.action, model: modelRef, mode });
 
+      const provider = opts.config.providers.find((entry) => entry.id === modelRef.provider);
+      const generation = provider ? generationSettings(provider, opts.config.generation[modelKey(modelRef)]) : {};
+
       const result = streamText({
+        ...generation,
         model: opts.model,
         instructions: systemPrompt(mode, loaded.settings.instructions),
         prompt: actionMessage(input, state),
@@ -196,6 +201,9 @@ export async function runTurn(opts: {
           switch (part.type) {
             case "text-delta":
               emit({ type: "text.delta", turnId, text: part.text });
+              break;
+            case "reasoning-delta":
+              emit({ type: "reasoning.delta", turnId, text: part.text });
               break;
             case "tool-call":
               if (part.invalid) {

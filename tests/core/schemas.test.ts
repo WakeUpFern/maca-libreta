@@ -104,6 +104,33 @@ describe("AppConfig", () => {
     expect(parsed.autosaveCommitSeconds).toBe(30);
     expect(parsed.maxAgentSteps).toBe(8);
   });
+
+  it("un config viejo sin thinking ni generation parsea con defaults", () => {
+    const parsed = AppConfig.parse(appConfig());
+    expect(parsed.generation).toEqual({});
+    const nim = parsed.providers[0];
+    expect(nim?.kind === "openai-compatible" && nim.thinking).toBe("none");
+  });
+
+  const gen = (params: Record<string, unknown>) => AppConfig.safeParse(appConfig({ generation: { "ollama/qwen3": params } }));
+
+  it("acepta parámetros de generación válidos", () => {
+    expect(gen({ temperature: 0.5, maxOutputTokens: 4096, thinking: { enabled: true, budgetTokens: 2048 } }).success).toBe(true);
+  });
+
+  it("rechaza budgetTokens mayor que maxOutputTokens", () => {
+    const result = gen({ maxOutputTokens: 1024, thinking: { enabled: true, budgetTokens: 2048 } });
+    expect(result.success).toBe(false);
+    expect(result.error?.issues[0]?.path).toEqual(["generation", "ollama/qwen3", "thinking", "budgetTokens"]);
+  });
+
+  it("rechaza budgetTokens con enabled false", () => {
+    expect(gen({ thinking: { enabled: false, budgetTokens: 1024 } }).success).toBe(false);
+  });
+
+  it("rechaza una llave extra dentro de GenerationParams", () => {
+    expect(gen({ temperature: 1, seed: 3 }).success).toBe(false);
+  });
 });
 
 describe("ProviderConfig", () => {

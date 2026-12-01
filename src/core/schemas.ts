@@ -93,6 +93,7 @@ export const ProviderConfig = z.discriminatedUnion("kind", [
     kind: z.literal("openai-compatible"),
     baseURL: z.url(),
     apiKeyEnv: ApiKeyEnv,
+    thinking: z.enum(["none", "chat-template"]).default("none"),
   }),
   z.object({
     id: ProviderId,
@@ -109,6 +110,42 @@ export type ProviderConfig = z.infer<typeof ProviderConfig>;
 
 export const ModelRef = z.object({ provider: ProviderId, model: z.string().min(1).max(200) });
 export type ModelRef = z.infer<typeof ModelRef>;
+
+// ---- Parámetros de generación (§12.5) ----
+export const ThinkingParams = z
+  .object({
+    enabled: z.boolean(),
+    budgetTokens: z.number().int().min(128).max(131072).optional(),
+  })
+  .strict();
+export type ThinkingParams = z.infer<typeof ThinkingParams>;
+
+export const GenerationParams = z
+  .object({
+    temperature: z.number().min(0).max(2).optional(),
+    topP: z.number().gt(0).max(1).optional(),
+    maxOutputTokens: z.number().int().min(256).max(131072).optional(),
+    thinking: ThinkingParams.optional(),
+  })
+  .strict()
+  .superRefine((params, ctx) => {
+    const { thinking, maxOutputTokens } = params;
+    if (!thinking || thinking.budgetTokens === undefined) return;
+    if (!thinking.enabled) {
+      ctx.addIssue({
+        code: "custom",
+        message: "budgetTokens solo aplica con thinking.enabled",
+        path: ["thinking", "budgetTokens"],
+      });
+    } else if (maxOutputTokens !== undefined && thinking.budgetTokens > maxOutputTokens) {
+      ctx.addIssue({
+        code: "custom",
+        message: "budgetTokens no puede superar maxOutputTokens",
+        path: ["thinking", "budgetTokens"],
+      });
+    }
+  });
+export type GenerationParams = z.infer<typeof GenerationParams>;
 
 // ---- Settings por nota ----
 export const AiMode = z.enum(["comment", "write"]);
@@ -131,6 +168,7 @@ export const AppConfig = z
     providers: z.array(ProviderConfig).min(1),
     autosaveCommitSeconds: z.number().int().min(5).max(3600).default(30),
     maxAgentSteps: z.number().int().min(1).max(20).default(8),
+    generation: z.record(z.string().min(3).max(233), GenerationParams).default({}),
   })
   .strict()
   .superRefine((config, ctx) => {

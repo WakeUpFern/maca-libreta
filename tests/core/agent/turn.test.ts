@@ -84,15 +84,15 @@ async function setMode(mode: "comment" | "write"): Promise<void> {
 async function turn(
   input: TurnInput,
   model: MockLanguageModelV4,
-  extra: { signal?: AbortSignal; onEvent?: (e: TurnEvent) => void; buildTools?: typeof buildTools } = {},
+  extra: { config?: AppConfig; modelRef?: ModelRef; signal?: AbortSignal; onEvent?: (e: TurnEvent) => void; buildTools?: typeof buildTools } = {},
 ) {
   const events: TurnEvent[] = [];
   const result = await runTurn({
     repo,
     input,
     model,
-    modelRef: MODEL_REF,
-    config: CONFIG,
+    modelRef: extra.modelRef ?? MODEL_REF,
+    config: extra.config ?? CONFIG,
     signal: extra.signal,
     buildTools: extra.buildTools,
     emit: (event) => {
@@ -339,5 +339,70 @@ describe("runTurn apply", () => {
       [NOTE, `${META}/comments.json`].sort(),
     );
     expect(await git("status", "--porcelain")).toBe("");
+  });
+});
+
+describe("runTurn con parámetros de generación y razonamiento", () => {
+  const NIM_REF: ModelRef = { provider: "nim", model: "nvidia/nemotron-3.5-lightning-30b-a3b" };
+  const NIM_CONFIG = AppConfig.parse({
+    version: 1,
+    user: USER,
+    defaultModel: NIM_REF,
+    providers: [
+      { id: "nim", kind: "openai-compatible", baseURL: "https://x.test/v1", apiKeyEnv: "NIM_API_KEY", thinking: "chat-template" },
+    ],
+    generation: {
+      "nim/nvidia/nemotron-3.5-lightning-30b-a3b": {
+        temperature: 0.4,
+        maxOutputTokens: 4096,
+        thinking: { enabled: true, budgetTokens: 2048 },
+      },
+    },
+  });
+
+  it("el modelo recibe temperature, maxOutputTokens y providerOptions del modelo configurado", async () => {
+    const model = scripted([[{ text: "hola" }]]);
+    await turn({ action: "review", path: NOTE }, model, { config: NIM_CONFIG, modelRef: NIM_REF });
+
+    const call = model.doStreamCalls[0];
+    expect(call?.temperature).toBe(0.4);
+    expect(call?.maxOutputTokens).toBe(4096);
+    expect(call?.providerOptions).toEqual({
+      nim: { chat_template_kwargs: { enable_thinking: true }, reasoning_budget: 2048 },
+    });
+  });
+
+  it("un proveedor ausente de config.providers no manda parámetros", async () => {
+    const model = scripted([[{ text: "hola" }]]);
+    await turn({ action: "review", path: NOTE }, model, { config: NIM_CONFIG });
+    expect(model.doStreamCalls[0]?.temperature).toBeUndefined();
+    expect(model.doStreamCalls[0]?.providerOptions).toBeUndefined();
+  });
+
+  it("reasoning-delta llega como reasoning.delta en orden, antes de turn.end, y no se guarda", async () => {
+    const SECRET = "razonamiento-privado-xyz";
+    const model = new MockLanguageModelV4({
+      doStream: async () => ({
+        stream: convertArrayToReadableStream<StreamPart>([
+          { type: "reasoning-start", id: "r0" },
+          { type: "reasoning-delta", id: "r0", delta: `${SECRET} uno` },
+          { type: "reasoning-delta", id: "r0", delta: " dos" },
+          { type: "reasoning-end", id: "r0" },
+          { type: "text-start", id: "t0" },
+          { type: "text-delta", id: "t0", delta: "listo" },
+          { type: "text-end", id: "t0" },
+          { type: "finish", finishReason: { unified: "stop", raw: undefined }, usage: USAGE },
+        ]),
+      }),
+    });
+    const { events } = await turn({ action: "review", path: NOTE }, model);
+
+    const reasoning = ofType(events, "reasoning.delta");
+    expect(reasoning.map((e) => e.text)).toEqual([`${SECRET} uno`, " dos"]);
+    const types = events.map((e) => e.type);
+    expect(types.lastIndexOf("reasoning.delta")).toBeLessThan(types.indexOf("turn.end"));
+    const tracked = (await git("ls-files")).split("\n").filter(Boolean);
+    for (const file of tracked) expect(await onDisk(file)).not.toContain(SECRET);
+    expect(await git("log", "--all", "-p")).not.toContain(SECRET);
   });
 });

@@ -19,6 +19,7 @@ function event<T extends string, S extends z.ZodRawShape>(type: T, shape: S) {
 export const TurnEventSchema = z.discriminatedUnion("type", [
   event("turn.start", { action: TurnAction, model: ModelRef, mode: ToolMode }),
   event("text.delta", { text: z.string() }),
+  event("reasoning.delta", { text: z.string() }),
   event("tool.call", { callId: z.string(), name: z.string(), input: z.unknown() }),
   event("tool.result", { callId: z.string(), name: z.string(), ok: z.boolean(), error: z.string().optional() }),
   event("comment.created", { comment: Comment.extend({ range: Range.nullable() }) }),

@@ -1,0 +1,36 @@
+import { z } from "zod";
+import { providerStatus } from "../../../core/providers";
+import type { ProviderConfig } from "../../../core/schemas";
+import { getContext } from "../../../server/context";
+import { json, route } from "../../../server/http";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+const OLLAMA_TIMEOUT_MS = 2000;
+const OllamaTags = z.object({ models: z.array(z.object({ name: z.string() })) });
+
+async function ollamaModels(provider: Extract<ProviderConfig, { kind: "ollama" }>): Promise<string[] | undefined> {
+  try {
+    const response = await fetch(new URL("/api/tags", provider.baseURL), {
+      signal: AbortSignal.timeout(OLLAMA_TIMEOUT_MS),
+    });
+    if (!response.ok) return undefined;
+    return OllamaTags.parse(await response.json()).models.map((model) => model.name);
+  } catch {
+    return undefined;
+  }
+}
+
+export const GET = route(async () => {
+  const { config } = await getContext();
+  const status = providerStatus(config.providers);
+  const providers = await Promise.all(
+    config.providers.map(async (provider) => {
+      const configured = status.find((entry) => entry.id === provider.id)?.configured ?? false;
+      const models = provider.kind === "ollama" ? await ollamaModels(provider) : undefined;
+      return { id: provider.id, configured, ...(models ? { models } : {}) };
+    }),
+  );
+  return json({ providers });
+});

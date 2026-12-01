@@ -1,6 +1,6 @@
 # 013 — Interfaz: historial, diff y revertir
 
-**Estado:** aprobado
+**Estado:** integrado (eb0563bc34aa)
 **Modelo asignado:** haiku
 **Historial:** —
 

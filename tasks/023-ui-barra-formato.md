@@ -1,6 +1,6 @@
 # 023 — Interfaz: barra de formato y Markdown más legible
 
-**Estado:** aprobado
+**Estado:** integrado (588801e)
 **Modelo asignado:** sonnet (integra CodeMirror, React, CSS y una dependencia de sanitizado)
 **Historial:** —
 

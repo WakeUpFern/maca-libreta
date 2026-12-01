@@ -28,7 +28,7 @@ export const GET = route(async () => {
   const providers = await Promise.all(
     config.providers.map(async (provider) => {
       const configured = status.find((entry) => entry.id === provider.id)?.configured ?? false;
-      const models = provider.kind === "ollama" ? await ollamaModels(provider) : undefined;
+      const models = provider.kind === "ollama" ? await ollamaModels(provider) : provider.models.length > 0 ? provider.models : undefined;
       return { id: provider.id, configured, ...(models ? { models } : {}) };
     }),
   );

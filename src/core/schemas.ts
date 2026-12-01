@@ -87,13 +87,18 @@ export type ProviderId = z.infer<typeof ProviderId>;
 
 const ApiKeyEnv = z.string().regex(/^[A-Z][A-Z0-9_]*_API_KEY$/);
 
+const ModelList = z.array(z.string().min(1).max(200)).max(100).default([]);
+
+export type ThinkingStyle = "none" | "chat-template" | "reasoning-effort";
+
 export const ProviderConfig = z.discriminatedUnion("kind", [
   z.object({
     id: ProviderId,
     kind: z.literal("openai-compatible"),
     baseURL: z.url(),
     apiKeyEnv: ApiKeyEnv,
-    thinking: z.enum(["none", "chat-template"]).default("none"),
+    thinking: z.enum(["none", "chat-template", "reasoning-effort"]).default("none"),
+    models: ModelList,
   }),
   z.object({
     id: ProviderId,
@@ -104,6 +109,7 @@ export const ProviderConfig = z.discriminatedUnion("kind", [
     id: ProviderId,
     kind: z.literal("anthropic"),
     apiKeyEnv: ApiKeyEnv.default("ANTHROPIC_API_KEY"),
+    models: ModelList,
   }),
 ]);
 export type ProviderConfig = z.infer<typeof ProviderConfig>;
@@ -126,6 +132,7 @@ export const GenerationParams = z
     topP: z.number().gt(0).max(1).optional(),
     maxOutputTokens: z.number().int().min(256).max(131072).optional(),
     thinking: ThinkingParams.optional(),
+    thinkingStyle: z.enum(["none", "chat-template", "reasoning-effort"]).optional(),
   })
   .strict()
   .superRefine((params, ctx) => {

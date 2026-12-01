@@ -44,3 +44,14 @@ export function mismoModelo(a: ModelRef | null | undefined, b: ModelRef | null |
   if (!a || !b) return !a && !b;
   return a.provider === b.provider && a.model === b.model;
 }
+
+const PREFIJOS_ESFUERZO = ["moonshotai/kimi", "deepseek", "deepseek-ai/", "openai/", "gpt-oss"];
+const PREFIJOS_PLANTILLA = ["nvidia/nemotron", "qwen/", "qwen3"];
+
+/** Cómo suele pedir razonamiento un modelo, por su ID. null = no hay sugerencia. */
+export function estiloSugerido(modelo: string): "chat-template" | "reasoning-effort" | null {
+  const id = modelo.trim().toLowerCase();
+  if (PREFIJOS_ESFUERZO.some((prefijo) => id.startsWith(prefijo)) || id.includes("/gpt-oss")) return "reasoning-effort";
+  if (PREFIJOS_PLANTILLA.some((prefijo) => id.startsWith(prefijo))) return "chat-template";
+  return null;
+}

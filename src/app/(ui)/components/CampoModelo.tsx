@@ -55,7 +55,7 @@ export function CampoModelo({
             value={modelo}
             onChange={(evento) => alCambiarModelo(evento.target.value)}
             list={listaId}
-            placeholder="qwen3"
+            placeholder="Elige de la lista o escribe el ID del modelo"
             autoComplete="off"
           />
           <datalist id={listaId}>

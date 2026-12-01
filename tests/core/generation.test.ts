@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { generationSettings, modelKey } from "../../src/core/generation";
+import { effortFromBudget, generationSettings, modelKey } from "../../src/core/generation";
 import type { ProviderConfig } from "../../src/core/schemas";
 
-const nim: ProviderConfig = { id: "nim", kind: "openai-compatible", baseURL: "https://x.test/v1", apiKeyEnv: "NIM_API_KEY", thinking: "chat-template" };
+const nim: ProviderConfig = { id: "nim", kind: "openai-compatible", baseURL: "https://x.test/v1", apiKeyEnv: "NIM_API_KEY", thinking: "chat-template", models: [] };
 const plain: ProviderConfig = { ...nim, id: "ds", thinking: "none" };
 const ollama: ProviderConfig = { id: "ollama", kind: "ollama", baseURL: "http://127.0.0.1:11434/v1" };
-const anthropic: ProviderConfig = { id: "anthropic", kind: "anthropic", apiKeyEnv: "ANTHROPIC_API_KEY" };
+const anthropic: ProviderConfig = { id: "anthropic", kind: "anthropic", apiKeyEnv: "ANTHROPIC_API_KEY", models: [] };
 
 describe("modelKey", () => {
   it("une proveedor y modelo", () => {
@@ -58,5 +58,43 @@ describe("generationSettings", () => {
 
   it("anthropic apagado no manda providerOptions", () => {
     expect(generationSettings(anthropic, { thinking: { enabled: false } })).toEqual({});
+  });
+});
+
+describe("reasoning-effort", () => {
+  const kimi: ProviderConfig = { ...nim, id: "kimi", thinking: "reasoning-effort" };
+  const efecto = (budgetTokens: number | undefined) =>
+    generationSettings(kimi, { thinking: budgetTokens === undefined ? { enabled: true } : { enabled: true, budgetTokens } });
+
+  it("traduce el presupuesto a low, medium o high en los bordes", () => {
+    const esperado = (reasoningEffort: string) => ({ providerOptions: { kimi: { reasoningEffort } } });
+    expect(efecto(1024)).toEqual(esperado("low"));
+    expect(efecto(1025)).toEqual(esperado("medium"));
+    expect(efecto(4096)).toEqual(esperado("medium"));
+    expect(efecto(4097)).toEqual(esperado("high"));
+  });
+
+  it("sin presupuesto usa medium", () => {
+    expect(efecto(undefined)).toEqual({ providerOptions: { kimi: { reasoningEffort: "medium" } } });
+    expect(effortFromBudget(undefined)).toBe("medium");
+  });
+
+  it("apagado no manda providerOptions", () => {
+    expect(generationSettings(kimi, { thinking: { enabled: false } })).toEqual({});
+  });
+
+  it("thinkingStyle sobrescribe el estilo del proveedor", () => {
+    expect(generationSettings(nim, { thinking: { enabled: true, budgetTokens: 1024 }, thinkingStyle: "reasoning-effort" })).toEqual({
+      providerOptions: { nim: { reasoningEffort: "low" } },
+    });
+    expect(generationSettings(kimi, { thinking: { enabled: true }, thinkingStyle: "chat-template" })).toEqual({
+      providerOptions: { kimi: { chat_template_kwargs: { enable_thinking: true } } },
+    });
+    expect(generationSettings(nim, { thinking: { enabled: true }, thinkingStyle: "none" })).toEqual({});
+  });
+
+  it("thinkingStyle se ignora en ollama y anthropic", () => {
+    expect(generationSettings(ollama, { thinking: { enabled: true, budgetTokens: 1024 }, thinkingStyle: "reasoning-effort" })).toEqual({});
+    expect(generationSettings(anthropic, { thinking: { enabled: false }, thinkingStyle: "reasoning-effort" })).toEqual({});
   });
 });

@@ -1,5 +1,5 @@
 import type { streamText } from "ai";
-import type { GenerationParams, ModelRef, ProviderConfig } from "./schemas";
+import type { GenerationParams, ModelRef, ProviderConfig, ThinkingStyle } from "./schemas";
 
 type ProviderOptions = NonNullable<Parameters<typeof streamText>[0]["providerOptions"]>;
 
@@ -16,10 +16,26 @@ export function modelKey(ref: ModelRef): string {
   return `${ref.provider}/${ref.model}`;
 }
 
-function providerOptionsFor(provider: ProviderConfig, thinking: NonNullable<GenerationParams["thinking"]>): ProviderOptions | undefined {
+export function effortFromBudget(budgetTokens: number | undefined): "low" | "medium" | "high" {
+  if (budgetTokens === undefined) return "medium";
+  if (budgetTokens <= 1024) return "low";
+  if (budgetTokens <= 4096) return "medium";
+  return "high";
+}
+
+function providerOptionsFor(
+  provider: ProviderConfig,
+  thinking: NonNullable<GenerationParams["thinking"]>,
+  style: GenerationParams["thinkingStyle"],
+): ProviderOptions | undefined {
   switch (provider.kind) {
     case "openai-compatible": {
-      if (provider.thinking !== "chat-template") return undefined;
+      const effective: ThinkingStyle = style ?? provider.thinking;
+      if (effective === "reasoning-effort") {
+        if (!thinking.enabled) return undefined;
+        return { [provider.id]: { reasoningEffort: effortFromBudget(thinking.budgetTokens) } };
+      }
+      if (effective !== "chat-template") return undefined;
       const options: Record<string, unknown> = { chat_template_kwargs: { enable_thinking: thinking.enabled } };
       if (thinking.enabled && thinking.budgetTokens !== undefined) options.reasoning_budget = thinking.budgetTokens;
       return { [provider.id]: options } as ProviderOptions;
@@ -40,7 +56,7 @@ export function generationSettings(provider: ProviderConfig, params: GenerationP
   if (params.temperature !== undefined) settings.temperature = params.temperature;
   if (params.topP !== undefined) settings.topP = params.topP;
   if (params.maxOutputTokens !== undefined) settings.maxOutputTokens = params.maxOutputTokens;
-  const providerOptions = params.thinking ? providerOptionsFor(provider, params.thinking) : undefined;
+  const providerOptions = params.thinking ? providerOptionsFor(provider, params.thinking, params.thinkingStyle) : undefined;
   if (providerOptions) settings.providerOptions = providerOptions;
   return settings;
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { AppConfig } from "../../src/core/schemas";
-import { construirCatalogo, mismoModelo, motivoSinConfigurar } from "../../src/app/(ui)/modelos";
+import { construirCatalogo, estiloSugerido, mismoModelo, motivoSinConfigurar } from "../../src/app/(ui)/modelos";
 
 const config = AppConfig.parse({
   version: 1,
@@ -44,5 +44,23 @@ describe("mismoModelo", () => {
     expect(mismoModelo({ provider: "nim", model: "a" }, { provider: "nim", model: "a" })).toBe(true);
     expect(mismoModelo({ provider: "nim", model: "a" }, { provider: "nim", model: "b" })).toBe(false);
     expect(mismoModelo({ provider: "nim", model: "a" }, null)).toBe(false);
+  });
+});
+
+describe("estiloSugerido", () => {
+  it("sugiere el estilo por prefijo sin distinguir mayúsculas", () => {
+    expect(estiloSugerido("moonshotai/kimi-k3.1-pro")).toBe("reasoning-effort");
+    expect(estiloSugerido("deepseek-chat")).toBe("reasoning-effort");
+    expect(estiloSugerido("DeepSeek-ai/DeepSeek-R1")).toBe("reasoning-effort");
+    expect(estiloSugerido("openai/gpt-oss-120b")).toBe("reasoning-effort");
+    expect(estiloSugerido("gpt-oss:20b")).toBe("reasoning-effort");
+    expect(estiloSugerido("nvidia/nemotron-3.5-lightning-30b-a3b")).toBe("chat-template");
+    expect(estiloSugerido("qwen/qwen3-235b")).toBe("chat-template");
+    expect(estiloSugerido("qwen3")).toBe("chat-template");
+  });
+
+  it("devuelve null si no reconoce el modelo", () => {
+    expect(estiloSugerido("llama3")).toBeNull();
+    expect(estiloSugerido("")).toBeNull();
   });
 });

@@ -19,6 +19,7 @@ Editar instrucciones y modo de la nota, elegir modelo por nota y global, y mostr
 - Diálogo "Ajustes de la nota": modo (Comentar / Escribir), instrucciones (texto libre), modelo (heredado o propio).
 - Selector global de modelo con los proveedores de `GET /api/providers`; los no configurados aparecen deshabilitados con el motivo ("Falta la variable NIM_API_KEY").
 - Contador de tokens del último turno (entrada / salida) visible junto a las acciones.
+- El encabezado de la vista cabe en una fila a 1280 px: agrupa acciones secundarias (Renombrar, Borrar, Ajustes, Historial) en un menú «Más» si hace falta.
 
 ## Criterios de aceptación
 

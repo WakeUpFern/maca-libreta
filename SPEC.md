@@ -56,7 +56,8 @@ Un solo paquete Next.js (App Router). La lógica de notas, git, anclaje y agente
 src/
   core/                    # TypeScript puro; sin next/*, react/*
     schemas.ts             # Zod de todo lo que cruza una frontera
-    paths.ts               # validación de rutas de notas
+    note-path.ts           # validación pura de rutas (apta para el cliente)
+    paths.ts               # resolución en disco: realpath, symlinks
     anchoring.ts           # crear y resolver anclas (sección 10)
     edit-ops.ts            # replace / insert_after / insert_before / delete
     notes-repo.ts          # fs + git (simple-git), mutex, commits

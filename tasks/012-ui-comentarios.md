@@ -1,6 +1,6 @@
 # 012 — Interfaz: subrayados, hilos y acciones sobre selección
 
-**Estado:** pendiente
+**Estado:** aprobado
 **Modelo asignado:** sonnet
 **Historial:** —
 
@@ -32,3 +32,8 @@ Mostrar comentarios como subrayados por tipo, abrir su hilo en el panel lateral 
 ## Fuera de alcance
 
 - Dibujos (014), historial (013), settings (015).
+
+## Reporte y revisión
+
+- worker-sonnet: PASS, rama `task/012-ui-comentarios` @ 559ace2; 279 pruebas, 10 e2e (AC3 y AC4 de interfaz). Corrigió un bug de 011 (editor con texto viejo) y separó `src/core/note-path.ts` (rutas puras, aptas para el cliente).
+- Líder: aprobado. Pendiente para 015: el encabezado de la vista ocupa dos filas a 1280 px.

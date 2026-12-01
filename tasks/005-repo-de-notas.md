@@ -1,6 +1,6 @@
 # 005 — Repo de notas: disco, git, mutex y autosave
 
-**Estado:** aprobado
+**Estado:** integrado (de87315)
 **Modelo asignado:** sonnet (varias piezas conectadas: fs, git, temporizador, mutex)
 **Historial:** —
 

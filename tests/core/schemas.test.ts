@@ -1,0 +1,189 @@
+import { describe, expect, it } from "vitest";
+import {
+  AppConfig,
+  Comment,
+  NoteSettings,
+  ProviderConfig,
+  TurnRequest,
+  toolSchemas,
+} from "../../src/core/schemas";
+
+const NOW = "2026-12-01T10:00:00Z";
+const LATER = "2026-12-01T10:05:00Z";
+
+const providers = [
+  {
+    id: "nim",
+    kind: "openai-compatible",
+    baseURL: "https://integrate.api.nvidia.com/v1",
+    apiKeyEnv: "NIM_API_KEY",
+  },
+  { id: "ollama", kind: "ollama", baseURL: "http://127.0.0.1:11434/v1" },
+];
+
+function appConfig(overrides: Record<string, unknown> = {}) {
+  return {
+    version: 1,
+    user: { name: "Fernando", email: "fernando@ejemplo.com" },
+    defaultModel: { provider: "ollama", model: "qwen3" },
+    providers,
+    ...overrides,
+  };
+}
+
+describe("Comment", () => {
+  it("valida el ejemplo JSON de docs/descripcion.md con un id ULID válido", () => {
+    const example = {
+      id: "c_01HZX4Q8V2N6R3T9Y0WABCDEFG",
+      anchor: {
+        exact: "texto comentado",
+        prefix: "32 caracteres antes",
+        suffix: "32 caracteres después",
+      },
+      author: "claude-sonnet",
+      kind: "question",
+      status: "open",
+      thread: [{ author: "user", body: "¿Por qué?", at: NOW }],
+      createdAt: NOW,
+    };
+    expect(Comment.safeParse(example).success).toBe(true);
+  });
+
+  it("rechaza un id que no es ULID", () => {
+    const comment = {
+      id: "c_01",
+      anchor: { exact: "x", prefix: "", suffix: "" },
+      author: "user",
+      kind: "question",
+      status: "open",
+      thread: [{ author: "user", body: "hola", at: NOW }],
+      createdAt: NOW,
+    };
+    expect(Comment.safeParse(comment).success).toBe(false);
+  });
+
+  it("acepta resolvedAt con una fecha posterior", () => {
+    const comment = {
+      id: "c_01HZX4Q8V2N6R3T9Y0WABCDEFG",
+      anchor: { exact: "x", prefix: "", suffix: "" },
+      author: "user",
+      kind: "explanation",
+      status: "resolved",
+      thread: [{ author: "user", body: "hola", at: NOW }],
+      createdAt: NOW,
+      resolvedAt: LATER,
+    };
+    expect(Comment.parse(comment).resolvedAt).toBe(LATER);
+  });
+});
+
+describe("AppConfig", () => {
+  it("valida un proveedor openai-compatible y uno ollama", () => {
+    expect(AppConfig.safeParse(appConfig()).success).toBe(true);
+  });
+
+  it("rechaza una llave extra como apiKey", () => {
+    expect(AppConfig.safeParse(appConfig({ apiKey: "sk-123" })).success).toBe(false);
+  });
+
+  it("rechaza ids de proveedor repetidos", () => {
+    const repeated = appConfig({
+      providers: [providers[0], { ...providers[0] }],
+      defaultModel: { provider: "nim", model: "m" },
+    });
+    expect(AppConfig.safeParse(repeated).success).toBe(false);
+  });
+
+  it("rechaza un defaultModel.provider que no existe entre los proveedores", () => {
+    const missing = appConfig({ defaultModel: { provider: "deepseek", model: "m" } });
+    expect(AppConfig.safeParse(missing).success).toBe(false);
+  });
+
+  it("aplica los defaults de autosave y pasos del agente", () => {
+    const parsed = AppConfig.parse(appConfig());
+    expect(parsed.autosaveCommitSeconds).toBe(30);
+    expect(parsed.maxAgentSteps).toBe(8);
+  });
+});
+
+describe("ProviderConfig", () => {
+  it("rechaza apiKeyEnv con el valor de la llave en lugar del nombre de la variable", () => {
+    const result = ProviderConfig.safeParse({
+      id: "nim",
+      kind: "openai-compatible",
+      baseURL: "https://integrate.api.nvidia.com/v1",
+      apiKeyEnv: "sk-123",
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it("usa ANTHROPIC_API_KEY por defecto en el proveedor anthropic", () => {
+    const parsed = ProviderConfig.parse({ id: "claude", kind: "anthropic" });
+    expect(parsed.kind === "anthropic" && parsed.apiKeyEnv).toBe("ANTHROPIC_API_KEY");
+  });
+});
+
+describe("NoteSettings", () => {
+  it("aplica los defaults de modo comentar e instrucciones vacías", () => {
+    const parsed = NoteSettings.parse({ version: 1 });
+    expect(parsed.mode).toBe("comment");
+    expect(parsed.instructions).toBe("");
+    expect(parsed.model).toBeUndefined();
+  });
+
+  it("rechaza un modo desconocido", () => {
+    expect(NoteSettings.safeParse({ version: 1, mode: "editar" }).success).toBe(false);
+  });
+});
+
+describe("TurnRequest", () => {
+  const path = "ideas/app.md";
+  const selection = { text: "algo", range: { from: 0, to: 4 } };
+
+  it.each([
+    { action: "review", path },
+    { action: "explain", path, selection },
+    { action: "challenge", path, selection },
+    { action: "deepen", path, selection },
+    { action: "draw", path, selection },
+    { action: "ask", path, selection, question: "¿qué?" },
+    { action: "chat", path, message: "hola" },
+  ])("acepta la acción $action", (request) => {
+    expect(TurnRequest.safeParse(request).success).toBe(true);
+  });
+
+  it("rechaza chat sin message", () => {
+    expect(TurnRequest.safeParse({ action: "chat", path }).success).toBe(false);
+  });
+
+  it("rechaza una acción desconocida", () => {
+    expect(TurnRequest.safeParse({ action: "apply", path }).success).toBe(false);
+  });
+
+  it("rechaza una ruta de nota inválida", () => {
+    expect(TurnRequest.safeParse({ action: "review", path: "../x.md" }).success).toBe(false);
+  });
+});
+
+describe("toolSchemas", () => {
+  it("expone las siete herramientas de edición y de comentario de §7.2", () => {
+    expect(Object.keys(toolSchemas).sort()).toEqual(
+      ["comment", "delete", "draw", "insert_after", "insert_before", "read_note", "reply_comment", "replace"].sort(),
+    );
+  });
+
+  it("comment rechaza un kind desconocido", () => {
+    const result = toolSchemas.comment.safeParse({
+      quote: "x",
+      kind: "praise",
+      body: "bien",
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it("reply_comment exige un commentId con formato c_ + ULID", () => {
+    expect(
+      toolSchemas.reply_comment.safeParse({ commentId: "c_01", body: "respuesta" }).success,
+    ).toBe(false);
+  });
+});

@@ -1,0 +1,128 @@
+import { z } from "zod";
+import { AppConfig, Comment, Drawing, ModelRef, NoteSettings, Range } from "../../core/schemas";
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+const ErrorBody = z.object({ error: z.object({ code: z.string(), message: z.string() }) });
+
+const NoteList = z.object({ notes: z.array(z.object({ path: z.string(), updatedAt: z.string() })) });
+const NoteDoc = z.object({
+  path: z.string(),
+  content: z.string(),
+  hash: z.string(),
+  settings: NoteSettings,
+  comments: z.array(Comment.extend({ range: Range.nullable() })),
+  drawings: z.array(Drawing.extend({ range: Range.nullable(), svg: z.string() })),
+});
+const SaveResult = z.object({ hash: z.string() });
+const ProviderList = z.object({
+  providers: z.array(z.object({ id: z.string(), configured: z.boolean(), models: z.array(z.string()).optional() })),
+});
+
+export type ProviderEntry = z.infer<typeof ProviderList>["providers"][number];
+export type NoteSettingsPatch = { mode?: NoteSettings["mode"]; instructions?: string; model?: ModelRef | null };
+
+export type NoteEntry = z.infer<typeof NoteList>["notes"][number];
+export type NoteDoc = z.infer<typeof NoteDoc>;
+
+async function request<T>(url: string, schema: z.ZodType<T> | null, init?: RequestInit): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(url, init);
+  } catch {
+    throw new ApiError(0, "network", "No pude conectar con el servidor. Revisa que siga en marcha y vuelve a intentarlo.");
+  }
+  if (!response.ok) {
+    const body = ErrorBody.safeParse(await response.json().catch(() => null));
+    throw new ApiError(
+      response.status,
+      body.success ? body.data.error.code : "unknown",
+      body.success ? body.data.error.message : "El servidor respondió con un error inesperado.",
+    );
+  }
+  if (schema === null) return undefined as T;
+  return schema.parse(await response.json());
+}
+
+const query = (path: string) => `?path=${encodeURIComponent(path)}`;
+const jsonInit = (method: string, body: unknown): RequestInit => ({
+  method,
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+export async function listNotes(): Promise<NoteEntry[]> {
+  return (await request("/api/notes", NoteList)).notes;
+}
+
+export function getNote(path: string): Promise<NoteDoc> {
+  return request(`/api/note${query(path)}`, NoteDoc);
+}
+
+export function createNote(path: string): Promise<NoteDoc> {
+  return request("/api/notes", NoteDoc, jsonInit("POST", { path, content: "" }));
+}
+
+export async function saveNote(path: string, content: string, baseHash: string): Promise<string> {
+  const result = await request(`/api/note${query(path)}`, SaveResult, jsonInit("PUT", { content, baseHash }));
+  return result.hash;
+}
+
+export function renameNote(path: string, newPath: string): Promise<NoteDoc> {
+  return request(`/api/note/rename${query(path)}`, NoteDoc, jsonInit("POST", { newPath }));
+}
+
+export function deleteNote(path: string): Promise<void> {
+  return request(`/api/note${query(path)}`, null, { method: "DELETE" });
+}
+
+export function saveNoteOnLeave(path: string, content: string, baseHash: string): void {
+  void fetch(`/api/note${query(path)}`, { ...jsonInit("PUT", { content, baseHash }), keepalive: true }).catch(
+    () => undefined,
+  );
+}
+
+export function resolveComment(path: string, id: string): Promise<Comment> {
+  return request(`/api/comment/resolve${query(path)}&id=${encodeURIComponent(id)}`, Comment, { method: "POST" });
+}
+
+export function reopenComment(path: string, id: string): Promise<Comment> {
+  return request(`/api/comment/reopen${query(path)}&id=${encodeURIComponent(id)}`, Comment, { method: "POST" });
+}
+
+export function replyComment(path: string, id: string, body: string): Promise<Comment> {
+  return request(
+    `/api/comment/reply${query(path)}&id=${encodeURIComponent(id)}`,
+    Comment,
+    jsonInit("POST", { body, askAi: false }),
+  );
+}
+
+export const replyWithAiUrl = (path: string, id: string) => `/api/comment/reply${query(path)}&id=${encodeURIComponent(id)}`;
+export const applyUrl = (path: string, id: string) => `/api/comment/apply${query(path)}&id=${encodeURIComponent(id)}`;
+
+
+export async function getProviders(): Promise<ProviderEntry[]> {
+  return (await request("/api/providers", ProviderList)).providers;
+}
+
+export function getConfig(): Promise<AppConfig> {
+  return request("/api/config", AppConfig);
+}
+
+export function putConfig(config: AppConfig): Promise<AppConfig> {
+  return request("/api/config", AppConfig, jsonInit("PUT", config));
+}
+
+export function saveNoteSettings(path: string, patch: NoteSettingsPatch): Promise<NoteSettings> {
+  return request(`/api/note/settings${query(path)}`, NoteSettings, jsonInit("PUT", patch));
+}

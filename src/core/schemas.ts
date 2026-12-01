@@ -1,0 +1,255 @@
+import { z } from "zod";
+import { InvalidPathError, normalizeNotePath } from "./note-path";
+
+export const NotePath = z
+  .string()
+  .min(4)
+  .max(255)
+  .regex(/\.md$/)
+  .transform((input, ctx) => {
+    try {
+      return normalizeNotePath(input);
+    } catch (error) {
+      if (!(error instanceof InvalidPathError)) throw error;
+      ctx.addIssue({ code: "custom", message: error.message });
+      return z.NEVER;
+    }
+  });
+export type NotePath = z.infer<typeof NotePath>;
+
+export const Iso = z.iso.datetime();
+
+// ---- Ancla (TextQuoteSelector) ----
+export const Anchor = z.object({
+  exact: z.string().min(1).max(4000),
+  prefix: z.string().max(32),
+  suffix: z.string().max(32),
+});
+export type Anchor = z.infer<typeof Anchor>;
+
+// Rango resuelto en el texto actual, en unidades UTF-16 (índices de string JS).
+export const Range = z.object({ from: z.number().int().min(0), to: z.number().int().min(0) });
+export type Range = z.infer<typeof Range>;
+
+// ---- Autores ----
+export const Author = z.string().min(1).max(100);
+export type Author = z.infer<typeof Author>;
+
+// ---- Comentarios ----
+export const CommentKind = z.enum(["question", "challenge", "explanation", "suggestion"]);
+export type CommentKind = z.infer<typeof CommentKind>;
+export const CommentStatus = z.enum(["open", "resolved", "orphaned"]);
+export type CommentStatus = z.infer<typeof CommentStatus>;
+
+export const ThreadMessage = z.object({
+  author: Author,
+  body: z.string().min(1).max(20_000),
+  at: Iso,
+});
+export type ThreadMessage = z.infer<typeof ThreadMessage>;
+
+export const Comment = z.object({
+  id: z.string().regex(/^c_[0-9A-Z]{26}$/),
+  anchor: Anchor,
+  author: Author,
+  kind: CommentKind,
+  status: CommentStatus,
+  suggestion: z.string().max(20_000).optional(),
+  thread: z.array(ThreadMessage).min(1),
+  createdAt: Iso,
+  resolvedAt: Iso.optional(),
+});
+export type Comment = z.infer<typeof Comment>;
+
+export const CommentsFile = z.object({
+  version: z.literal(1),
+  comments: z.array(Comment),
+});
+export type CommentsFile = z.infer<typeof CommentsFile>;
+
+// ---- Dibujos ----
+export const Drawing = z.object({
+  id: z.string().regex(/^d_[0-9A-Z]{26}$/),
+  anchor: Anchor,
+  title: z.string().min(1).max(200),
+  author: Author,
+  file: z.string(),
+  createdAt: Iso,
+});
+export type Drawing = z.infer<typeof Drawing>;
+
+export const DrawingsFile = z.object({ version: z.literal(1), drawings: z.array(Drawing) });
+export type DrawingsFile = z.infer<typeof DrawingsFile>;
+
+// ---- Modelos ----
+export const ProviderId = z.string().regex(/^[a-z0-9][a-z0-9-]{0,31}$/);
+export type ProviderId = z.infer<typeof ProviderId>;
+
+const ApiKeyEnv = z.string().regex(/^[A-Z][A-Z0-9_]*_API_KEY$/);
+
+export const ProviderConfig = z.discriminatedUnion("kind", [
+  z.object({
+    id: ProviderId,
+    kind: z.literal("openai-compatible"),
+    baseURL: z.url(),
+    apiKeyEnv: ApiKeyEnv,
+  }),
+  z.object({
+    id: ProviderId,
+    kind: z.literal("ollama"),
+    baseURL: z.url().default("http://127.0.0.1:11434/v1"),
+  }),
+  z.object({
+    id: ProviderId,
+    kind: z.literal("anthropic"),
+    apiKeyEnv: ApiKeyEnv.default("ANTHROPIC_API_KEY"),
+  }),
+]);
+export type ProviderConfig = z.infer<typeof ProviderConfig>;
+
+export const ModelRef = z.object({ provider: ProviderId, model: z.string().min(1).max(200) });
+export type ModelRef = z.infer<typeof ModelRef>;
+
+// ---- Settings por nota ----
+export const AiMode = z.enum(["comment", "write"]);
+export type AiMode = z.infer<typeof AiMode>;
+
+export const NoteSettings = z.object({
+  version: z.literal(1),
+  mode: AiMode.default("comment"),
+  instructions: z.string().max(4000).default(""),
+  model: ModelRef.optional(),
+});
+export type NoteSettings = z.infer<typeof NoteSettings>;
+
+// ---- Config global (.notes-app/config.json) — NUNCA contiene secretos ----
+export const AppConfig = z
+  .object({
+    version: z.literal(1),
+    user: z.object({ name: z.string().min(1), email: z.email() }),
+    defaultModel: ModelRef,
+    providers: z.array(ProviderConfig).min(1),
+    autosaveCommitSeconds: z.number().int().min(5).max(3600).default(30),
+    maxAgentSteps: z.number().int().min(1).max(20).default(8),
+  })
+  .strict()
+  .superRefine((config, ctx) => {
+    const seen = new Set<string>();
+    config.providers.forEach((provider, index) => {
+      if (seen.has(provider.id)) {
+        ctx.addIssue({
+          code: "custom",
+          message: `id de proveedor repetido: ${provider.id}`,
+          path: ["providers", index, "id"],
+        });
+      }
+      seen.add(provider.id);
+    });
+    if (!seen.has(config.defaultModel.provider)) {
+      ctx.addIssue({
+        code: "custom",
+        message: `defaultModel.provider no existe entre los proveedores: ${config.defaultModel.provider}`,
+        path: ["defaultModel", "provider"],
+      });
+    }
+  });
+export type AppConfig = z.infer<typeof AppConfig>;
+
+// ---- Nota tal como la entrega la API ----
+export const NoteView = z.object({
+  path: NotePath,
+  content: z.string(),
+  hash: z.string(),
+  settings: NoteSettings,
+  comments: z.array(Comment.extend({ range: Range.nullable() })),
+  drawings: z.array(Drawing.extend({ range: Range.nullable(), svg: z.string() })),
+});
+export type NoteView = z.infer<typeof NoteView>;
+
+// ---- Historial ----
+export const CommitInfo = z.object({
+  sha: z.string(),
+  author: z.object({ name: z.string(), email: z.string() }),
+  isAi: z.boolean(),
+  message: z.string(),
+  at: Iso,
+  revertible: z.boolean(),
+});
+export type CommitInfo = z.infer<typeof CommitInfo>;
+
+// ---- Uso de tokens ----
+export const Usage = z.object({
+  inputTokens: z.number().int().nullable(),
+  outputTokens: z.number().int().nullable(),
+  totalTokens: z.number().int().nullable(),
+});
+export type Usage = z.infer<typeof Usage>;
+
+// ---- Turnos de IA (§5.3) ----
+const Selection = z.object({
+  text: z.string().min(1).max(4000),
+  range: Range,
+});
+
+export const TurnRequest = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("review"), path: NotePath }),
+  z.object({
+    action: z.enum(["explain", "challenge", "deepen", "draw"]),
+    path: NotePath,
+    selection: Selection,
+  }),
+  z.object({
+    action: z.literal("ask"),
+    path: NotePath,
+    selection: Selection,
+    question: z.string().min(1).max(4000),
+  }),
+  z.object({ action: z.literal("chat"), path: NotePath, message: z.string().min(1).max(20_000) }),
+]);
+export type TurnRequest = z.infer<typeof TurnRequest>;
+
+// ---- Herramientas del agente (§7.2) ----
+const Quote = z
+  .string()
+  .min(1)
+  .max(4000)
+  .describe("Texto copiado literalmente de la nota. Debe aparecer una sola vez.");
+
+export const toolSchemas = {
+  read_note: z
+    .object({})
+    .describe("Devuelve el contenido actual de la nota y los comentarios abiertos."),
+
+  comment: z.object({
+    quote: Quote,
+    kind: CommentKind,
+    body: z.string().min(1).max(4000),
+    suggestion: z
+      .string()
+      .max(20_000)
+      .optional()
+      .describe("Solo si kind es 'suggestion': el texto que reemplazaría a la cita."),
+  }),
+
+  reply_comment: z.object({
+    commentId: z.string().regex(/^c_[0-9A-Z]{26}$/),
+    body: z.string().min(1).max(4000),
+  }),
+
+  draw: z.object({
+    quote: Quote.describe("Cita del párrafo bajo el que va el dibujo."),
+    title: z.string().min(1).max(200),
+    svg: z
+      .string()
+      .min(1)
+      .max(100_000)
+      .describe(
+        "SVG de solo trazos, viewBox='0 0 640 H' con H<=960. Elementos: path, line, polyline, circle, text. Sin rellenos.",
+      ),
+  }),
+
+  replace: z.object({ old_text: Quote, new_text: z.string().max(20_000) }),
+  insert_after: z.object({ anchor_text: Quote, new_text: z.string().min(1).max(20_000) }),
+  insert_before: z.object({ anchor_text: Quote, new_text: z.string().min(1).max(20_000) }),
+  delete: z.object({ old_text: Quote }),
+};

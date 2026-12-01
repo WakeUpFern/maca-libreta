@@ -1,0 +1,14 @@
+services:
+  maca:
+    build: .
+    image: maca-libreta:local
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - ${MACA_VAULT:-./vault}:/vault
+    env_file:
+      - path: .env
+        required: false
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped

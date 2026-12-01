@@ -1,6 +1,6 @@
 # 014 — Interfaz: dibujos animados
 
-**Estado:** aprobado
+**Estado:** integrado (625ac97)
 **Modelo asignado:** sonnet
 **Historial:** —
 

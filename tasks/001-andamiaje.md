@@ -1,6 +1,6 @@
 # 001 — Andamiaje del proyecto
 
-**Estado:** aprobado
+**Estado:** integrado (bcd94d0)
 **Modelo asignado:** haiku
 **Historial:** —
 

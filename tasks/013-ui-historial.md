@@ -1,6 +1,6 @@
 # 013 — Interfaz: historial, diff y revertir
 
-**Estado:** pendiente
+**Estado:** aprobado
 **Modelo asignado:** haiku
 **Historial:** —
 
@@ -27,3 +27,8 @@ Vista de historial de la nota con diff por commit y botón para revertir turnos 
 ## Fuera de alcance
 
 - Todo lo demás.
+
+## Reporte y revisión
+
+- worker-haiku: PASS, rama `task/013-ui-historial` @ d361970; 285 pruebas, 12 e2e.
+- Líder: aprobado tras revisar capturas.

@@ -562,7 +562,7 @@ anchor = { exact: q, prefix: T.slice(max(0, from-32), from), suffix: T.slice(to,
    - Una → su rango.
    - Varias → puntuar cada una con `commonSuffixLen(T.slice(0, from), prefix) + commonPrefixLen(T.slice(to), suffix)`; gana la de mayor puntaje; empate → la primera.
 2. **Por contexto.** Si no hay ocurrencias: buscar `prefix` (no vacío) y, después de él, `suffix` (no vacío) a una distancia ≤ `2 × exact.length + 32`. Si ambos aparecen, el candidato es el texto entre ellos. Se acepta si `similitud(candidato, exact) ≥ 0.5`. Si hay varios pares, gana el de mayor similitud.
-3. **Aproximada.** Si lo anterior falla: recorrer ventanas de longitud `exact.length ± 25%` alineadas a límites de palabra y aceptar la mejor si `similitud ≥ 0.75`. Solo si `exact.length ≥ 8` y la nota tiene ≤ 200 000 caracteres (para acotar costo).
+3. **Aproximada.** Si lo anterior falla: recorrer ventanas de longitud `exact.length ± 25%` alineadas a límites de palabra (definidos por caracteres de palabra `\p{L}\p{N}_`, de modo que la puntuación no forma parte de la ventana) y aceptar la mejor si `similitud ≥ 0.75`. Solo si `exact.length ≥ 8` y la nota tiene ≤ 200 000 caracteres (para acotar costo).
 4. Si nada pasa → `null` (huérfano).
 
 `similitud(a, b) = 1 − levenshtein(a, b) / max(len(a), len(b))`.

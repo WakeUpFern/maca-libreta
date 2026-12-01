@@ -1,6 +1,6 @@
 # 003 — Anclaje y reanclaje de comentarios
 
-**Estado:** pendiente
+**Estado:** aprobado
 **Modelo asignado:** sonnet (algoritmo con decisiones locales: puntaje, ventanas aproximadas)
 **Historial:** —
 
@@ -47,3 +47,8 @@ export function similarity(a: string, b: string): number;
 
 - No leas ni escribas archivos ni `comments.json`; eso es el ticket 006.
 - No agregues dependencias: implementa Levenshtein tú mismo (con límite de memoria O(n)).
+
+## Reporte y revisión
+
+- worker-sonnet: PASS, rama `task/003-anclaje` @ 79eaf0b; 78 pruebas, toda la tabla de §10.4, rendimiento bajo 500 ms.
+- Líder: aprobado. Revisión hecha por el líder; el subagente thermo-nuclear de pstack no estaba disponible como tipo de agente en esta sesión.

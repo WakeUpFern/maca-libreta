@@ -78,12 +78,10 @@ test("AC8: Dibujar muestra el SVG bajo su párrafo y sus trazos se animan con st
 
   await page.reload();
   await expect(page.getByTestId("dibujo")).toBeVisible();
-  const quieto = await page
-    .getByTestId("dibujo")
-    .locator("path")
-    .evaluate((el) => ({ largo: (el as SVGGeometryElement).getTotalLength(), desfase: getComputedStyle(el).strokeDashoffset }));
-  expect(quieto.largo).toBeGreaterThan(0);
-  expect(parseFloat(quieto.desfase)).toBe(0);
+  const trazo = page.getByTestId("dibujo").locator("path");
+  await expect(trazo).toHaveCSS("stroke-dashoffset", "0px");
+  const largo = await trazo.evaluate((el) => (el as SVGGeometryElement).getTotalLength());
+  expect(largo).toBeGreaterThan(0);
 });
 
 test("con movimiento reducido el dibujo aparece completo sin animar", async ({ page, request }) => {

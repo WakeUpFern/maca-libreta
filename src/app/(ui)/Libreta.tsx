@@ -40,6 +40,7 @@ export function Libreta() {
   const [nombre, setNombre] = useState("");
   const [errorCrear, setErrorCrear] = useState<string | null>(null);
   const [trabajando, setTrabajando] = useState(false);
+  const [anfitrionPanel, setAnfitrionPanel] = useState<HTMLDivElement | null>(null);
 
   const recargarLista = useCallback(async () => {
     try {
@@ -176,7 +177,9 @@ export function Libreta() {
                 elegir(null);
               }}
               alAlternarPanel={() => setPanelAbierto((abierto) => !abierto)}
+              alAbrirPanel={() => setPanelAbierto(true)}
               panelAbierto={panelAbierto}
+              anfitrionPanel={anfitrionPanel}
             />
           ) : (
             <>
@@ -221,11 +224,15 @@ export function Libreta() {
             onClick={() => setPanelAbierto(false)}
           />
         </div>
-        <div className="panel-cuerpo">
-          <EstadoVacio
-            titulo="Aún no hay comentarios"
-            texto="Cuando pidas la opinión de la IA sobre un pasaje, su hilo aparecerá aquí."
-          />
+        <div ref={setAnfitrionPanel} className="panel-anfitrion">
+          {seleccionada ? null : (
+            <div className="panel-cuerpo">
+              <EstadoVacio
+                titulo="Aún no hay comentarios"
+                texto="Abre una nota y pide la opinión de la IA sobre un pasaje: su hilo aparecerá aquí."
+              />
+            </div>
+          )}
         </div>
       </aside>
 

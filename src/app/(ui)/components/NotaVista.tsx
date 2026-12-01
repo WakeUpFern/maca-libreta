@@ -1,17 +1,33 @@
 "use client";
 
-import { MessageSquare, Pencil, Trash2 } from "lucide-react";
-import { useState } from "react";
-import { ApiError, deleteNote, renameNote } from "../api";
+import { MessageSquare, Pencil, Sparkles, Trash2 } from "lucide-react";
+import { useCallback, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
+import type { TurnEvent } from "../../../core/agent/events";
+import {
+  ApiError,
+  applyUrl,
+  deleteNote,
+  renameNote,
+  reopenComment,
+  replyComment,
+  replyWithAiUrl,
+  resolveComment,
+} from "../api";
+import { aplicarEvento, subrayados as calcularSubrayados } from "../comentarios";
 import { noteTitle, toNotePath } from "../tree";
 import { useNota, type Guardado } from "../useNota";
+import { useTurno, type ResultadoTurno } from "../useTurno";
 import type { Aviso } from "./AvisoFlotante";
 import { Boton } from "./Boton";
 import { Campo } from "./Campo";
+import type { MensajeChat } from "./ChatNota";
 import { Dialogo } from "./Dialogo";
 import { Editor } from "./Editor";
 import { EncabezadoVista } from "./EncabezadoVista";
 import { EstadoVacio } from "./EstadoVacio";
+import { MenuSeleccion, type AccionSeleccion } from "./MenuSeleccion";
+import { PanelComentarios } from "./PanelComentarios";
 import { Pestanas } from "./Pestanas";
 import { VistaPrevia } from "./VistaPrevia";
 
@@ -35,22 +51,163 @@ type NotaVistaProps = {
   alRenombrar: (nuevoPath: string) => void;
   alBorrar: () => void;
   alAlternarPanel: () => void;
+  alAbrirPanel: () => void;
   panelAbierto: boolean;
+  anfitrionPanel: HTMLElement | null;
 };
 
-export function NotaVista({ path, alAvisar, alRenombrar, alBorrar, alAlternarPanel, panelAbierto }: NotaVistaProps) {
+export function NotaVista({
+  path,
+  alAvisar,
+  alRenombrar,
+  alBorrar,
+  alAlternarPanel,
+  alAbrirPanel,
+  panelAbierto,
+  anfitrionPanel,
+}: NotaVistaProps) {
   const [modo, setModo] = useState<Modo>("editar");
   const [dialogo, setDialogo] = useState<"renombrar" | "borrar" | null>(null);
   const [nombre, setNombre] = useState("");
   const [errorDialogo, setErrorDialogo] = useState<string | null>(null);
   const [trabajando, setTrabajando] = useState(false);
+  const [seleccionado, setSeleccionado] = useState<string | null>(null);
+  const [irA, setIrA] = useState<{ from: number; nonce: number } | null>(null);
+  const [vistaEnVivo, setVistaEnVivo] = useState<string | null>(null);
+  const [claveMenu, setClaveMenu] = useState(0);
+  const [mensajesChat, setMensajesChat] = useState<MensajeChat[]>([]);
 
   const titulo = noteTitle(path);
-  const { carga, guardado, mensajeError, alCambiar, guardarAhora } = useNota({
+  const { carga, guardado, mensajeError, comentarios, setComentarios, modo: modoNota, alCambiar, guardarAhora, refrescar } = useNota({
     path,
     alRecargarPorConflicto: () =>
       alAvisar({ texto: `«${titulo}» cambió en tu carpeta. Cargué la versión nueva.`, tipo: "error" }),
   });
+
+  const alEvento = useCallback(
+    (evento: TurnEvent) => {
+      if (evento.type === "comment.created" || evento.type === "comment.replied") {
+        setComentarios((actuales) => aplicarEvento(actuales, evento));
+      } else if (evento.type === "note.preview") {
+        setVistaEnVivo(evento.content);
+      }
+    },
+    [setComentarios],
+  );
+
+  const alTerminar = useCallback(
+    async ({ accion, status, error, texto, pasos, segundos }: ResultadoTurno) => {
+      try {
+        await refrescar();
+      } catch {
+        alAvisar({ texto: "No pude actualizar la nota después del turno. Recarga la página.", tipo: "error" });
+      }
+      setVistaEnVivo(null);
+      if (accion === "chat") {
+        setMensajesChat((actuales) => [...actuales, { rol: "ia", texto, pasos, segundos, ...(error ? { error } : {}) }]);
+      } else if (error) {
+        alAvisar({ texto: error, tipo: "error" });
+      }
+      if (status === "aborted") alAvisar({ texto: "Detuviste el turno. No se guardó ningún cambio de la IA.", tipo: "listo" });
+      else if (status === "noop" && !error) alAvisar({ texto: "La IA no cambió nada en la nota.", tipo: "listo" });
+    },
+    [refrescar, alAvisar],
+  );
+
+  const turno = useTurno({ antes: guardarAhora, alEvento, alTerminar });
+  const soloLectura =
+    turno.estado.activo && (modoNota === "write" || turno.estado.accion === "apply" || turno.estado.accion === "chat");
+  const subrayadosActuales = useMemo(() => calcularSubrayados(comentarios), [comentarios]);
+
+  function revisar() {
+    alAbrirPanel();
+    void turno.lanzar("/api/turn", { action: "review", path }, "review");
+  }
+
+  function lanzarSeleccion(accion: AccionSeleccion, seleccion: { texto: string; from: number; to: number }) {
+    alAbrirPanel();
+    setClaveMenu((clave) => clave + 1);
+    void turno.lanzar(
+      "/api/turn",
+      { action: accion, path, selection: { text: seleccion.texto, range: { from: seleccion.from, to: seleccion.to } } },
+      accion,
+    );
+  }
+
+  function preguntar(pregunta: string, seleccion: { texto: string; from: number; to: number }) {
+    alAbrirPanel();
+    setClaveMenu((clave) => clave + 1);
+    void turno.lanzar(
+      "/api/turn",
+      {
+        action: "ask",
+        path,
+        selection: { text: seleccion.texto, range: { from: seleccion.from, to: seleccion.to } },
+        question: pregunta,
+      },
+      "ask",
+    );
+  }
+
+  function chatear(mensaje: string) {
+    setMensajesChat((actuales) => [...actuales, { rol: "persona", texto: mensaje }]);
+    void turno.lanzar("/api/turn", { action: "chat", path, message: mensaje }, "chat");
+  }
+
+  function elegirDesdePanel(id: string | null) {
+    setSeleccionado(id);
+    const rango = id ? comentarios.find((c) => c.id === id)?.range : null;
+    if (rango) setIrA({ from: rango.from, nonce: Date.now() });
+  }
+
+  function elegirDesdeEditor(id: string) {
+    setSeleccionado(id);
+    alAbrirPanel();
+  }
+
+  async function responder(id: string, cuerpo: string, pedirIa: boolean): Promise<boolean> {
+    if (!pedirIa) {
+      try {
+        const actualizado = await replyComment(path, id, cuerpo);
+        setComentarios((actuales) => actuales.map((c) => (c.id === id ? { ...c, thread: actualizado.thread } : c)));
+        return true;
+      } catch (error) {
+        alAvisar({
+          texto: error instanceof ApiError ? error.message : "No pude guardar tu respuesta. Vuelve a intentarlo.",
+          tipo: "error",
+        });
+        return false;
+      }
+    }
+    const propio = { author: "Tú", body: cuerpo, at: new Date().toISOString() };
+    setComentarios((actuales) => actuales.map((c) => (c.id === id ? { ...c, thread: [...c.thread, propio] } : c)));
+    const resultado = await turno.lanzar(replyWithAiUrl(path, id), { body: cuerpo, askAi: true }, "reply");
+    return resultado !== null && resultado.error === null;
+  }
+
+  function aplicar(id: string) {
+    void turno.lanzar(applyUrl(path, id), {}, "apply");
+  }
+
+  async function cambiarEstado(id: string, accion: "resolver" | "reabrir") {
+    const previos = comentarios;
+    const siguiente = accion === "resolver" ? "resolved" : "open";
+    setComentarios((actuales) => actuales.map((c) => (c.id === id ? { ...c, status: siguiente } : c)));
+    try {
+      if (accion === "resolver") await resolveComment(path, id);
+      else {
+        await reopenComment(path, id);
+        await refrescar();
+      }
+      alAvisar({ texto: accion === "resolver" ? "Resolviste el comentario." : "Reabriste el comentario.", tipo: "listo" });
+    } catch (error) {
+      setComentarios(previos);
+      alAvisar({
+        texto: error instanceof ApiError ? error.message : "No pude cambiar el comentario. Vuelve a intentarlo.",
+        tipo: "error",
+      });
+    }
+  }
 
   function abrirDialogo(cual: "renombrar" | "borrar") {
     setNombre(path.replace(/\.md$/, ""));
@@ -118,6 +275,15 @@ export function NotaVista({ path, alAvisar, alRenombrar, alBorrar, alAlternarPan
         apoyo={apoyo}
         acciones={
           <>
+            <Boton
+              variante="principal"
+              icono={<Sparkles size={15} strokeWidth={1.75} aria-hidden="true" />}
+              disabled={carga.fase !== "lista" || turno.estado.activo}
+              cargando={turno.estado.activo && turno.estado.accion === "review"}
+              onClick={revisar}
+            >
+              Revisar la nota
+            </Boton>
             <Pestanas etiqueta="Modo de la nota" opciones={MODOS} valor={modo} alCambiar={setModo} />
             <Boton icono={<Pencil size={15} strokeWidth={1.75} aria-hidden="true" />} onClick={() => abrirDialogo("renombrar")}>
               Renombrar
@@ -144,7 +310,26 @@ export function NotaVista({ path, alAvisar, alRenombrar, alBorrar, alAlternarPan
       {carga.fase === "lista" ? (
         <div className="hoja aparece">
           {modo === "editar" ? (
-            <Editor inicial={carga.inicial} alCambiar={alCambiar} />
+            <Editor
+              inicial={carga.texto}
+              version={carga.version}
+              alCambiar={alCambiar}
+              subrayados={subrayadosActuales}
+              activo={seleccionado}
+              soloLectura={soloLectura}
+              reemplazo={vistaEnVivo}
+              irA={irA}
+              alClicSubrayado={elegirDesdeEditor}
+              menu={(seleccion) => (
+                <MenuSeleccion
+                  key={`${claveMenu}-${seleccion.from}-${seleccion.to}`}
+                  seleccion={seleccion}
+                  ocupado={turno.estado.activo}
+                  alAccion={lanzarSeleccion}
+                  alPreguntar={preguntar}
+                />
+              )}
+            />
           ) : (
             <VistaPrevia texto={carga.texto} />
           )}
@@ -155,6 +340,26 @@ export function NotaVista({ path, alAvisar, alRenombrar, alBorrar, alAlternarPan
           {mensajeError}
         </p>
       ) : null}
+
+      {anfitrionPanel
+        ? createPortal(
+            <PanelComentarios
+              comentarios={comentarios}
+              seleccionado={seleccionado}
+              modo={modoNota}
+              turno={turno.estado}
+              mensajesChat={mensajesChat}
+              alSeleccionar={elegirDesdePanel}
+              alResolver={(id) => void cambiarEstado(id, "resolver")}
+              alReabrir={(id) => void cambiarEstado(id, "reabrir")}
+              alResponder={responder}
+              alAplicar={aplicar}
+              alChatear={chatear}
+              alDetener={turno.detener}
+            />,
+            anfitrionPanel,
+          )
+        : null}
 
       <Dialogo
         abierto={dialogo === "renombrar"}

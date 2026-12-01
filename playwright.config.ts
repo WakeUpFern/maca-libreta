@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { defineConfig } from "@playwright/test";
 
 const PORT = 3100;
-const vaultDir = mkdtempSync(join(tmpdir(), "maca-e2e-"));
+// Los workers de prueba heredan esta variable y siembran notas directo en el vault.
+const vaultDir = (process.env.MACA_E2E_VAULT ??= mkdtempSync(join(tmpdir(), "maca-e2e-")));
 
 export default defineConfig({
   testDir: "tests/e2e",

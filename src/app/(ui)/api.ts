@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { Comment, NoteSettings, Range } from "../../core/schemas";
 
 export class ApiError extends Error {
   constructor(
@@ -14,7 +15,13 @@ export class ApiError extends Error {
 const ErrorBody = z.object({ error: z.object({ code: z.string(), message: z.string() }) });
 
 const NoteList = z.object({ notes: z.array(z.object({ path: z.string(), updatedAt: z.string() })) });
-const NoteDoc = z.object({ path: z.string(), content: z.string(), hash: z.string() });
+const NoteDoc = z.object({
+  path: z.string(),
+  content: z.string(),
+  hash: z.string(),
+  settings: NoteSettings,
+  comments: z.array(Comment.extend({ range: Range.nullable() })),
+});
 const SaveResult = z.object({ hash: z.string() });
 
 export type NoteEntry = z.infer<typeof NoteList>["notes"][number];
@@ -76,3 +83,22 @@ export function saveNoteOnLeave(path: string, content: string, baseHash: string)
     () => undefined,
   );
 }
+
+export function resolveComment(path: string, id: string): Promise<Comment> {
+  return request(`/api/comment/resolve${query(path)}&id=${encodeURIComponent(id)}`, Comment, { method: "POST" });
+}
+
+export function reopenComment(path: string, id: string): Promise<Comment> {
+  return request(`/api/comment/reopen${query(path)}&id=${encodeURIComponent(id)}`, Comment, { method: "POST" });
+}
+
+export function replyComment(path: string, id: string, body: string): Promise<Comment> {
+  return request(
+    `/api/comment/reply${query(path)}&id=${encodeURIComponent(id)}`,
+    Comment,
+    jsonInit("POST", { body, askAi: false }),
+  );
+}
+
+export const replyWithAiUrl = (path: string, id: string) => `/api/comment/reply${query(path)}&id=${encodeURIComponent(id)}`;
+export const applyUrl = (path: string, id: string) => `/api/comment/apply${query(path)}&id=${encodeURIComponent(id)}`;

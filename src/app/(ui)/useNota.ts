@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiError, getNote, saveNote, saveNoteOnLeave } from "./api";
+import type { AiMode } from "../../core/schemas";
+import { ApiError, getNote, saveNote, saveNoteOnLeave, type NoteDoc } from "./api";
+import type { ComentarioVista } from "./comentarios";
 
 export const AUTOSAVE_DEBOUNCE_MS = 800;
 
@@ -10,7 +12,7 @@ export type Guardado = "guardado" | "pendiente" | "guardando" | "error";
 export type CargaNota =
   | { fase: "cargando" }
   | { fase: "error"; mensaje: string }
-  | { fase: "lista"; inicial: string; texto: string };
+  | { fase: "lista"; inicial: string; texto: string; version: number };
 
 type Opciones = {
   path: string;
@@ -21,7 +23,10 @@ export function useNota({ path, alRecargarPorConflicto }: Opciones) {
   const [carga, setCarga] = useState<CargaNota>({ fase: "cargando" });
   const [guardado, setGuardado] = useState<Guardado>("guardado");
   const [mensajeError, setMensajeError] = useState<string | null>(null);
+  const [comentarios, setComentarios] = useState<ComentarioVista[]>([]);
+  const [modo, setModo] = useState<AiMode>("comment");
 
+  const version = useRef(0);
   const hash = useRef("");
   const ultimo = useRef("");
   const guardadoTexto = useRef("");
@@ -35,10 +40,38 @@ export function useNota({ path, alRecargarPorConflicto }: Opciones) {
     hash.current = nota.hash;
     ultimo.current = nota.content;
     guardadoTexto.current = nota.content;
-    setCarga({ fase: "lista", inicial: nota.content, texto: nota.content });
+    setCarga({ fase: "lista", inicial: nota.content, texto: nota.content, version: ++version.current });
+    setComentarios(nota.comments);
+    setModo(nota.settings.mode);
     setGuardado("guardado");
     setMensajeError(null);
   }, [path]);
+
+  const sincronizar = useCallback(
+    (nota: NoteDoc) => {
+      setModo(nota.settings.mode);
+      if (nota.content === ultimo.current) setComentarios(nota.comments);
+    },
+    [],
+  );
+
+  /**
+   * Trae la nota del servidor. Los rangos de los comentarios solo se aplican si el texto del servidor
+   * es el del editor; si la IA escribió la nota y no hay cambios sin guardar, el editor toma el texto nuevo.
+   */
+  const refrescar = useCallback(async () => {
+    const nota = await getNote(path);
+    if (nota.hash !== hash.current && ultimo.current === guardadoTexto.current) {
+      hash.current = nota.hash;
+      ultimo.current = nota.content;
+      guardadoTexto.current = nota.content;
+      setCarga({ fase: "lista", inicial: nota.content, texto: nota.content, version: ++version.current });
+      setComentarios(nota.comments);
+      setModo(nota.settings.mode);
+      return;
+    }
+    sincronizar(nota);
+  }, [path, sincronizar]);
 
   useEffect(() => {
     let vigente = true;
@@ -73,6 +106,7 @@ export function useNota({ path, alRecargarPorConflicto }: Opciones) {
         }
         setGuardado("guardado");
         setMensajeError(null);
+        void getNote(path).then(sincronizar, () => undefined);
       } catch (error) {
         if (error instanceof ApiError && error.status === 409 && error.code === "hash_mismatch") {
           await cargar();
@@ -89,7 +123,7 @@ export function useNota({ path, alRecargarPorConflicto }: Opciones) {
     })();
     enVuelo.current = ciclo;
     return ciclo;
-  }, [path, cargar]);
+  }, [path, cargar, sincronizar]);
 
   const alCambiar = useCallback(
     (texto: string) => {
@@ -115,5 +149,5 @@ export function useNota({ path, alRecargarPorConflicto }: Opciones) {
     };
   }, [path, guardarAhora]);
 
-  return { carga, guardado, mensajeError, alCambiar, guardarAhora };
+  return { carga, guardado, mensajeError, comentarios, setComentarios, modo, alCambiar, guardarAhora, refrescar };
 }

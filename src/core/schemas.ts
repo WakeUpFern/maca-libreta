@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { InvalidPathError, normalizeNotePath } from "./paths";
+import { InvalidPathError, normalizeNotePath } from "./note-path";
 
 export const NotePath = z
   .string()

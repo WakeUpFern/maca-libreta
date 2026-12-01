@@ -4,12 +4,14 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { APICallError, RetryError } from "ai";
 import { MockLanguageModelV4, convertArrayToReadableStream } from "ai/test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildTools } from "../../../src/core/agent/tools";
 import { type TurnEvent, TurnEventSchema, type TurnInput, runTurn } from "../../../src/core/agent/turn";
 import { createAnchor } from "../../../src/core/anchoring";
 import { newCommentId, serializeCommentsFile } from "../../../src/core/comments-store";
+import type { RateWaitSink } from "../../../src/core/rate-limit";
 import { AI_EMAIL, type NotesRepo, openNotesRepo, sha256 } from "../../../src/core/notes-repo";
 import { AppConfig, CommentsFile, DrawingsFile, type ModelRef } from "../../../src/core/schemas";
 
@@ -448,5 +450,56 @@ describe("runTurn con parámetros de generación y razonamiento", () => {
     const tracked = (await git("ls-files")).split("\n").filter(Boolean);
     for (const file of tracked) expect(await onDisk(file)).not.toContain(SECRET);
     expect(await git("log", "--all", "-p")).not.toContain(SECRET);
+  });
+});
+
+describe("límite de peticiones", () => {
+  const NVIDIA_CONFIG = AppConfig.parse({
+    version: 1,
+    user: USER,
+    defaultModel: MODEL_REF,
+    providers: [{ id: "mock", kind: "openai-compatible", baseURL: "https://integrate.api.nvidia.com/v1", apiKeyEnv: "NVIDIA_API_KEY" }],
+  });
+  const tooMany = () =>
+    new APICallError({ message: "Too Many Requests", url: "http://x", requestBodyValues: {}, statusCode: 429 });
+  const failing = (error: unknown) =>
+    new MockLanguageModelV4({
+      doStream: async () => {
+        throw error;
+      },
+    });
+
+  it("un 429 termina en rate_limited con mensaje en español", async () => {
+    const { events } = await turn({ action: "review", path: NOTE }, failing(tooMany()));
+    const [error] = ofType(events, "error");
+    expect(error?.code).toBe("rate_limited");
+    expect(error?.message).toBe("mock limitó las peticiones (429). Espera un minuto y vuelve a intentar.");
+  });
+
+  it("agrega la pista de NVIDIA solo con baseURL de nvidia.com, también dentro de un RetryError", async () => {
+    const retry = new RetryError({ message: "Failed after 3 attempts", reason: "maxRetriesExceeded", errors: [tooMany(), tooMany()] });
+    const { events } = await turn({ action: "review", path: NOTE }, failing(retry), { config: NVIDIA_CONFIG });
+    expect(ofType(events, "error")[0]?.message).toContain("Las cuentas gratis de NVIDIA NIM permiten 40 por minuto.");
+  });
+
+  it("otro APICallError es provider_error", async () => {
+    const boom = new APICallError({ message: "boom", url: "http://x", requestBodyValues: {}, statusCode: 500 });
+    const { events } = await turn({ action: "review", path: NOTE }, failing(boom));
+    expect(ofType(events, "error")[0]).toMatchObject({ code: "provider_error", message: "mock respondió 500: boom" });
+  });
+
+  it("turn.end lleva requests igual al número de pasos", async () => {
+    const model = scripted([[{ tool: "comment", input: { quote: "El gato negro", kind: "question", body: "¿Por qué?" } }]]);
+    const { events } = await turn({ action: "review", path: NOTE }, model);
+    expect(ofType(events, "turn.end")[0]?.requests).toBe(2);
+  });
+
+  it("las esperas del proveedor se emiten como rate.wait y cuentan como peticiones", async () => {
+    const waits: RateWaitSink = {};
+    const model = scripted([[]], () => waits.listener?.(20_000));
+    const events: TurnEvent[] = [];
+    await runTurn({ repo, input: { action: "review", path: NOTE }, model, modelRef: MODEL_REF, config: CONFIG, waits, emit: (e) => events.push(e) });
+    expect(ofType(events, "rate.wait")).toEqual([expect.objectContaining({ seconds: 20 })]);
+    expect(ofType(events, "turn.end")[0]?.requests).toBe(2);
   });
 });

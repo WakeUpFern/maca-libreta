@@ -1,6 +1,6 @@
 # 026 — Límite de peticiones del proveedor (429)
 
-**Estado:** pendiente
+**Estado:** integrado
 **Modelo asignado:** sonnet (toca el ejecutor del turno, el contrato de eventos y la interfaz)
 **Historial:** —
 
@@ -55,3 +55,9 @@ Que un 429 del proveedor (NVIDIA NIM gratis: 40 peticiones por minuto) no queme 
 - Una cola global de peticiones entre turnos o un limitador por minuto del lado del servidor.
 - Cambiar `maxAgentSteps` o los prompts.
 - `src/core/svg-layout.ts`, `src/core/svg-sanitize.ts`, `src/core/agent/prompts.ts` y `src/core/agent/tools.ts` (los toca el ticket 025 en paralelo).
+
+## Reporte final
+
+- Worker sonnet: PASS en el primer intento (rama `task/026-limite-de-peticiones` @ 2b9ea81). Cableado: `RateWaitSink` creado en `startTurn`, pasado a `resolveModel` y conectado por `runTurn`.
+- Integración: typecheck, 406 pruebas y e2e de Ajustes y Dibujos (16 pasan, 1 omitida) en verde. SPEC §6 actualizado por el líder.
+- pstack no estaba en el cache de la sesión en la nube; sin revisión thermo-nuclear.

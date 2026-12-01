@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
 import type { EstadoTurno } from "../useTurno";
+import { EsperaProveedor } from "./EsperaProveedor";
 import { Cronometro } from "./Cronometro";
 import { Marca } from "./Marca";
 
@@ -20,6 +21,7 @@ export function Trabajando({ turno }: TrabajandoProps) {
             · {turno.pasos} {turno.pasos === 1 ? "paso" : "pasos"}
           </span>
         ) : null}
+        {turno.esperaHasta !== null ? <EsperaProveedor hasta={turno.esperaHasta} /> : null}
       </p>
       {pensando ? (
         <>

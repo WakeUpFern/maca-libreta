@@ -30,7 +30,8 @@ export const TurnEventSchema = z.discriminatedUnion("type", [
   event("note.preview", { content: z.string() }),
   event("usage", Usage.shape),
   event("commit", { sha: z.string(), message: z.string() }),
-  event("turn.end", { status: TurnStatus }),
+  event("rate.wait", { seconds: z.number().int().min(0) }),
+  event("turn.end", { status: TurnStatus, requests: z.number().int().min(0).optional() }),
   event("error", { code: z.string(), message: z.string() }),
 ]);
 export type TurnEvent = z.infer<typeof TurnEventSchema>;

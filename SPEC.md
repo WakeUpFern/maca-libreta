@@ -360,10 +360,13 @@ SSE con `event: <tipo>` y `data: <JSON>`. Cada evento lleva `turnId`. El cliente
 | `reasoning.delta` | `{ text }` | Razonamiento del modelo (`reasoning_content`), si el proveedor lo transmite. Solo se muestra; nunca se guarda ni entra al historial |
 | `usage` | `Usage` | Al final del turno |
 | `commit` | `{ sha, message }` | Tras escribir a disco y commitear |
-| `turn.end` | `{ status: "ok" \| "noop" \| "error" \| "aborted" }` | Último evento. `noop` = la IA no cambió nada (sin commit). |
+| `turn.end` | `{ requests?, status: "ok" \| "noop" \| "error" \| "aborted" }` | Último evento. `noop` = la IA no cambió nada (sin commit). |
+| `rate.wait` | `{ seconds }` | El proveedor respondió 429 y el servidor espera antes de reintentar (`Retry-After` o 20 s y 40 s; ticket 026) |
 | `error` | `{ code, message }` | Antes de `turn.end` con `status: "error"`. Códigos del ejecutor: `mode_mismatch`, `comment_not_found`, `invariant_violation`, `hash_mismatch` (la nota cambió en disco durante un turno que la edita), `model_error`, `invalid_path`, `internal` y los de `RepoError` |
 
 **Streaming de dibujos.** Si el proveedor transmite la entrada de la herramienta en partes, el servidor extrae cada elemento SVG en cuanto se cierra, lo sanitiza y emite `drawing.element`. Si no, emite todos al recibir la llamada completa. La animación del cliente es la misma en ambos casos.
+
+**Límite de peticiones (ticket 026).** `resolveModel` envuelve `fetch` con `rateLimitedFetch` (`src/core/rate-limit.ts`): ante un 429 espera `Retry-After` (máx. 65 s) o 20 s y luego 40 s, y reintenta hasta 2 veces; un 5xx se reintenta una vez tras 2 s. `streamText` usa `maxRetries: 0`. `turn.end` lleva `requests` (pasos + reintentos por límite). Un `APICallError` 429 termina en el código `rate_limited` con mensaje en español; otro estado, en `provider_error`.
 
 **Detalles del ejecutor (ticket 009).** El `input` de `tool.call` de `draw` omite `svg`, que llega sin sanitizar. Si ya hay un turno en el repo, `runTurn` lanza `RepoError` `turn_in_progress` sin emitir eventos, y la ruta responde 409; cualquier otro fallo termina en `error` + `turn.end`.
 

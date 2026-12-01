@@ -1,6 +1,6 @@
 # 022 — Comandos de formato Markdown
 
-**Estado:** pendiente
+**Estado:** aprobado
 **Modelo asignado:** haiku
 **Historial:** —
 
@@ -86,3 +86,8 @@ Prefijos de bloque que se reconocen y se quitan antes de aplicar uno nuevo: `#{1
 - Componentes, atajos de teclado y CSS (ticket 023). No toques `Editor.tsx` ni `globals.css`.
 - Detección por árbol sintáctico de Lezer: basta con texto y regex sobre la línea y los caracteres alrededor de la selección.
 - Dependencias nuevas.
+
+## Reporte y revisión
+
+- worker-haiku: ISSUES solo por el entorno (`note-view.test.ts` sin identidad de git), rama `task/022-formato-markdown` @ 98b9c5e; 31 pruebas nuevas.
+- Líder: con `GIT_AUTHOR_*`/`GIT_COMMITTER_*` la suite completa pasa (326/326). Diff revisado contra la tabla. Aprobado. Supuestos del worker aceptados: líneas vacías sin prefijo en bloques multilínea; `\[`/`\]` en el helper de pruebas para corchetes literales.

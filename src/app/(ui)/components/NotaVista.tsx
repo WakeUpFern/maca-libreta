@@ -1,6 +1,6 @@
 "use client";
 
-import { MessageSquare, Pencil, Sparkles, Trash2 } from "lucide-react";
+import { History, MessageSquare, Pencil, Sparkles, Trash2 } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import type { TurnEvent } from "../../../core/agent/events";
@@ -26,6 +26,7 @@ import { Dialogo } from "./Dialogo";
 import { Editor } from "./Editor";
 import { EncabezadoVista } from "./EncabezadoVista";
 import { EstadoVacio } from "./EstadoVacio";
+import { PanelHistorial } from "./PanelHistorial";
 import { MenuSeleccion, type AccionSeleccion } from "./MenuSeleccion";
 import { PanelComentarios } from "./PanelComentarios";
 import { Pestanas } from "./Pestanas";
@@ -76,6 +77,7 @@ export function NotaVista({
   const [vistaEnVivo, setVistaEnVivo] = useState<string | null>(null);
   const [claveMenu, setClaveMenu] = useState(0);
   const [mensajesChat, setMensajesChat] = useState<MensajeChat[]>([]);
+  const [historialAbierto, setHistorialAbierto] = useState(false);
 
   const titulo = noteTitle(path);
   const { carga, guardado, mensajeError, comentarios, setComentarios, modo: modoNota, alCambiar, guardarAhora, refrescar } = useNota({
@@ -285,6 +287,13 @@ export function NotaVista({
               Revisar la nota
             </Boton>
             <Pestanas etiqueta="Modo de la nota" opciones={MODOS} valor={modo} alCambiar={setModo} />
+            <Boton
+              icono={<History size={15} strokeWidth={1.75} aria-hidden="true" />}
+              disabled={carga.fase !== "lista" || turno.estado.activo}
+              onClick={() => setHistorialAbierto(true)}
+            >
+              Historial
+            </Boton>
             <Boton icono={<Pencil size={15} strokeWidth={1.75} aria-hidden="true" />} onClick={() => abrirDialogo("renombrar")}>
               Renombrar
             </Boton>
@@ -360,6 +369,21 @@ export function NotaVista({
             anfitrionPanel,
           )
         : null}
+
+      <PanelHistorial
+        abierto={historialAbierto}
+        titulo={titulo}
+        path={path}
+        alCerrar={() => setHistorialAbierto(false)}
+        alRevertido={async () => {
+          try {
+            await refrescar();
+          } catch {
+            alAvisar({ texto: "Revertí el cambio, pero no pude actualizar la nota. Recarga la página.", tipo: "error" });
+          }
+        }}
+        alAvisar={alAvisar}
+      />
 
       <Dialogo
         abierto={dialogo === "renombrar"}

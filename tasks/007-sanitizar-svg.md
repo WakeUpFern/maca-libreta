@@ -1,6 +1,6 @@
 # 007 — Sanitizado de SVG
 
-**Estado:** pendiente
+**Estado:** aprobado
 **Modelo asignado:** haiku
 **Historial:** —
 
@@ -40,3 +40,8 @@ Dependencia permitida: `isomorphic-dompurify` (versión fija).
 ## Fuera de alcance
 
 - No guardes archivos ni toques la UI.
+
+## Reporte y revisión
+
+- worker-haiku: PASS, rama `task/007-sanitizar-svg` @ 17b5d1c; 18 vectores hostiles, idempotencia, 101 pruebas en verde.
+- Líder: aprobado.

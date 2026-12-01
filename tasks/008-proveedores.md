@@ -1,6 +1,6 @@
 # 008 — Registro de proveedores y redacción de secretos
 
-**Estado:** aprobado
+**Estado:** integrado (3e05987)
 **Modelo asignado:** haiku
 **Historial:** —
 

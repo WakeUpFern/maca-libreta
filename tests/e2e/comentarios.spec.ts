@@ -142,6 +142,9 @@ test("responder, responder a la IA, resolver y reabrir", async ({ page, request 
 
   await hilo.getByRole("button", { name: "Resolver" }).click();
   await expect(page.locator(".cm-comentario")).toHaveCount(0);
+  // La interfaz resuelve de forma optimista; el servidor rechaza con turn_in_progress un reabrir
+  // que llegue mientras el commit de resolver sigue en curso. El aviso marca que ya terminó.
+  await expect(page.getByRole("status").filter({ hasText: "Resolviste el comentario." })).toBeVisible();
   const resueltos = page.getByText("Resueltos (1)");
   await expect(resueltos).toBeVisible();
   await resueltos.click();

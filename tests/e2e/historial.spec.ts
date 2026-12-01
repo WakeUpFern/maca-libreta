@@ -66,6 +66,43 @@ test("un turno de IA aparece marcado en el historial y revertirlo deja la nota c
   await expect(editor(page)).toContainText("La memoria vive en el hipocampo. Otra frase aquí.");
 });
 
+test("revertir un cambio de la IA sobre líneas que el usuario editó después muestra el conflicto y no toca la nota", async ({
+  page,
+  request,
+}) => {
+  const path = "hist/conflicto.md";
+  const ruta = encodeURIComponent(path);
+  await crearNota(request, path);
+  await abrirNota(page, path);
+
+  await page.getByRole("button", { name: "Abrir comentarios" }).click();
+  await page.getByRole("tab", { name: "Chat" }).click();
+  await page.getByLabel("Mensaje para la IA").fill("Marca la primera frase como revisada.");
+  await page.getByLabel("Mensaje para la IA").press("Enter");
+  await expect(editor(page)).toContainText(MARCA_IA);
+  await expect(page.getByTestId("trabajando")).toHaveCount(0);
+
+  const actual = (await (await request.get(`/api/note?path=${ruta}`)).json()) as { content: string; hash: string };
+  const editado = actual.content.replace(`hipocampo. ${MARCA_IA}`, "hipocampo, según mi lectura.");
+  expect(editado).not.toBe(actual.content);
+  const guardado = await request.put(`/api/note?path=${ruta}`, { data: { content: editado, baseHash: actual.hash } });
+  expect(guardado.ok(), await guardado.text()).toBe(true);
+
+  await abrirMenuMas(page);
+  await page.getByRole("button", { name: "Historial" }).click();
+  const panel = dialogo(page);
+  await panel.locator("button[data-sha]").filter({ hasText: "IA" }).first().click();
+  await panel.getByRole("button", { name: "Revertir este cambio" }).click();
+
+  const alerta = panel.getByRole("alert").filter({ hasText: "No pude revertir este cambio" });
+  await expect(alerta).toBeVisible();
+  await expect(alerta).toContainText(MARCA_IA);
+  await expect(panel.locator("button[data-sha]").first()).not.toContainText("revert:");
+
+  const despues = (await (await request.get(`/api/note?path=${ruta}`)).json()) as { content: string };
+  expect(despues.content).toBe(editado);
+});
+
 test("en un teléfono el historial cabe en la pantalla y se apila", async ({ page, request }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const path = "hist/telefono.md";

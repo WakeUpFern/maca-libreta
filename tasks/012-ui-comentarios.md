@@ -1,6 +1,6 @@
 # 012 — Interfaz: subrayados, hilos y acciones sobre selección
 
-**Estado:** aprobado
+**Estado:** integrado (5d378fc)
 **Modelo asignado:** sonnet
 **Historial:** —
 

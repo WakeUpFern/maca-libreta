@@ -1,6 +1,6 @@
 # 006 — Almacén de comentarios y dibujos con reanclaje
 
-**Estado:** aprobado
+**Estado:** integrado (aab1bfe)
 **Modelo asignado:** sonnet
 **Historial:** —
 

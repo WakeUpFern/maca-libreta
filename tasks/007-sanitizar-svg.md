@@ -1,6 +1,6 @@
 # 007 — Sanitizado de SVG
 
-**Estado:** aprobado
+**Estado:** integrado (6659f3d)
 **Modelo asignado:** haiku
 **Historial:** —
 

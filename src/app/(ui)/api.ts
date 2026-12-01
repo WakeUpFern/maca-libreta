@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { Comment, NoteSettings, Range } from "../../core/schemas";
+import { Comment, Drawing, NoteSettings, Range } from "../../core/schemas";
 
 export class ApiError extends Error {
   constructor(
@@ -21,6 +21,7 @@ const NoteDoc = z.object({
   hash: z.string(),
   settings: NoteSettings,
   comments: z.array(Comment.extend({ range: Range.nullable() })),
+  drawings: z.array(Drawing.extend({ range: Range.nullable(), svg: z.string() })),
 });
 const SaveResult = z.object({ hash: z.string() });
 

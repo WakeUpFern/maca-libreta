@@ -9,6 +9,9 @@ import { tags } from "@lezer/highlight";
 import { minimalSetup } from "codemirror";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { Subrayado } from "../comentarios";
+import type { DibujoVista } from "../dibujos";
+import { extensionDibujos, fijarDibujos } from "../dibujos-editor";
+import type { Registro } from "../lienzo-dibujo";
 import { extensionSubrayados, fijarSubrayados } from "../subrayados";
 
 const estiloMarkdown = HighlightStyle.define([
@@ -42,6 +45,8 @@ type EditorProps = {
   version: number;
   alCambiar: (texto: string) => void;
   subrayados: readonly Subrayado[];
+  dibujos: readonly DibujoVista[];
+  registroDibujos: Registro;
   activo: string | null;
   soloLectura: boolean;
   /** Texto que reemplaza el contenido sin pasar por el autosave (vista en vivo de la IA). */
@@ -57,6 +62,8 @@ export function Editor({
   version,
   alCambiar,
   subrayados,
+  dibujos,
+  registroDibujos,
   activo,
   soloLectura,
   reemplazo,
@@ -75,8 +82,10 @@ export function Editor({
   const textoInicial = useRef(inicial);
   textoInicial.current = inicial;
   const antesDeVista = useRef<string | null>(null);
-  const propios = useRef({ subrayados, activo, soloLectura });
-  propios.current = { subrayados, activo, soloLectura };
+  const propios = useRef({ subrayados, dibujos, activo, soloLectura });
+  propios.current = { subrayados, dibujos, activo, soloLectura };
+  const registro = useRef(registroDibujos);
+  registro.current = registroDibujos;
   const [seleccion, setSeleccion] = useState<SeleccionEditor | null>(null);
 
   useEffect(() => {
@@ -94,6 +103,7 @@ export function Editor({
           EditorView.contentAttributes.of({ "aria-label": "Texto de la nota", "aria-multiline": "true" }),
           lectura.current.of(EditorState.readOnly.of(propios.current.soloLectura)),
           extensionSubrayados((id) => callbackClic.current(id)),
+          extensionDibujos(registro.current),
           EditorView.updateListener.of((cambio) => {
             if (cambio.docChanged && !cambio.transactions.some((t) => t.annotation(externo))) {
               callbackCambio.current(cambio.state.doc.toString());
@@ -114,7 +124,10 @@ export function Editor({
     vista.current = nueva;
     antesDeVista.current = null;
     nueva.dispatch({
-      effects: fijarSubrayados.of({ items: propios.current.subrayados, activo: propios.current.activo }),
+      effects: [
+        fijarSubrayados.of({ items: propios.current.subrayados, activo: propios.current.activo }),
+        fijarDibujos.of(propios.current.dibujos),
+      ],
     });
     return () => {
       nueva.destroy();
@@ -125,6 +138,10 @@ export function Editor({
   useEffect(() => {
     vista.current?.dispatch({ effects: fijarSubrayados.of({ items: subrayados, activo }) });
   }, [subrayados, activo, version]);
+
+  useEffect(() => {
+    vista.current?.dispatch({ effects: fijarDibujos.of(dibujos) });
+  }, [dibujos, version]);
 
   useEffect(() => {
     vista.current?.dispatch({ effects: lectura.current.reconfigure(EditorState.readOnly.of(soloLectura)) });

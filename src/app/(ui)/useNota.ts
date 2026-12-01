@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { AiMode } from "../../core/schemas";
 import { ApiError, getNote, saveNote, saveNoteOnLeave, type NoteDoc } from "./api";
 import type { ComentarioVista } from "./comentarios";
+import { type DibujoVista, dibujoDesdeServidor } from "./dibujos";
 
 export const AUTOSAVE_DEBOUNCE_MS = 800;
 
@@ -24,6 +25,7 @@ export function useNota({ path, alRecargarPorConflicto }: Opciones) {
   const [guardado, setGuardado] = useState<Guardado>("guardado");
   const [mensajeError, setMensajeError] = useState<string | null>(null);
   const [comentarios, setComentarios] = useState<ComentarioVista[]>([]);
+  const [dibujos, setDibujos] = useState<DibujoVista[]>([]);
   const [modo, setModo] = useState<AiMode>("comment");
 
   const version = useRef(0);
@@ -42,6 +44,7 @@ export function useNota({ path, alRecargarPorConflicto }: Opciones) {
     guardadoTexto.current = nota.content;
     setCarga({ fase: "lista", inicial: nota.content, texto: nota.content, version: ++version.current });
     setComentarios(nota.comments);
+    setDibujos(nota.drawings.map(dibujoDesdeServidor));
     setModo(nota.settings.mode);
     setGuardado("guardado");
     setMensajeError(null);
@@ -50,7 +53,10 @@ export function useNota({ path, alRecargarPorConflicto }: Opciones) {
   const sincronizar = useCallback(
     (nota: NoteDoc) => {
       setModo(nota.settings.mode);
-      if (nota.content === ultimo.current) setComentarios(nota.comments);
+      if (nota.content === ultimo.current) {
+        setComentarios(nota.comments);
+        setDibujos(nota.drawings.map(dibujoDesdeServidor));
+      }
     },
     [],
   );
@@ -67,6 +73,7 @@ export function useNota({ path, alRecargarPorConflicto }: Opciones) {
       guardadoTexto.current = nota.content;
       setCarga({ fase: "lista", inicial: nota.content, texto: nota.content, version: ++version.current });
       setComentarios(nota.comments);
+      setDibujos(nota.drawings.map(dibujoDesdeServidor));
       setModo(nota.settings.mode);
       return;
     }
@@ -149,5 +156,5 @@ export function useNota({ path, alRecargarPorConflicto }: Opciones) {
     };
   }, [path, guardarAhora]);
 
-  return { carga, guardado, mensajeError, comentarios, setComentarios, modo, alCambiar, guardarAhora, refrescar };
+  return { carga, guardado, mensajeError, comentarios, setComentarios, dibujos, setDibujos, modo, alCambiar, guardarAhora, refrescar };
 }

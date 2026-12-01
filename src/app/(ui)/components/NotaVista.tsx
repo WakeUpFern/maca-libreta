@@ -1,7 +1,7 @@
 "use client";
 
 import { History, MessageSquare, Pencil, Sparkles, Trash2 } from "lucide-react";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { TurnEvent } from "../../../core/agent/events";
 import {
@@ -15,6 +15,8 @@ import {
   resolveComment,
 } from "../api";
 import { aplicarEvento, subrayados as calcularSubrayados } from "../comentarios";
+import { aplicarEventoDibujo, clasificarDibujos } from "../dibujos";
+import type { Registro } from "../lienzo-dibujo";
 import { noteTitle, toNotePath } from "../tree";
 import { useNota, type Guardado } from "../useNota";
 import { useTurno, type ResultadoTurno } from "../useTurno";
@@ -22,6 +24,7 @@ import type { Aviso } from "./AvisoFlotante";
 import { Boton } from "./Boton";
 import { Campo } from "./Campo";
 import type { MensajeChat } from "./ChatNota";
+import { DibujosHuerfanos } from "./DibujosHuerfanos";
 import { Dialogo } from "./Dialogo";
 import { Editor } from "./Editor";
 import { EncabezadoVista } from "./EncabezadoVista";
@@ -78,9 +81,10 @@ export function NotaVista({
   const [claveMenu, setClaveMenu] = useState(0);
   const [mensajesChat, setMensajesChat] = useState<MensajeChat[]>([]);
   const [historialAbierto, setHistorialAbierto] = useState(false);
+  const registroDibujos = useRef<Registro>(new Map());
 
   const titulo = noteTitle(path);
-  const { carga, guardado, mensajeError, comentarios, setComentarios, modo: modoNota, alCambiar, guardarAhora, refrescar } = useNota({
+  const { carga, guardado, mensajeError, comentarios, setComentarios, dibujos, setDibujos, modo: modoNota, alCambiar, guardarAhora, refrescar } = useNota({
     path,
     alRecargarPorConflicto: () =>
       alAvisar({ texto: `«${titulo}» cambió en tu carpeta. Cargué la versión nueva.`, tipo: "error" }),
@@ -90,11 +94,13 @@ export function NotaVista({
     (evento: TurnEvent) => {
       if (evento.type === "comment.created" || evento.type === "comment.replied") {
         setComentarios((actuales) => aplicarEvento(actuales, evento));
+      } else if (evento.type === "drawing.start" || evento.type === "drawing.element") {
+        setDibujos((actuales) => aplicarEventoDibujo(actuales, evento));
       } else if (evento.type === "note.preview") {
         setVistaEnVivo(evento.content);
       }
     },
-    [setComentarios],
+    [setComentarios, setDibujos],
   );
 
   const alTerminar = useCallback(
@@ -120,6 +126,7 @@ export function NotaVista({
   const soloLectura =
     turno.estado.activo && (modoNota === "write" || turno.estado.accion === "apply" || turno.estado.accion === "chat");
   const subrayadosActuales = useMemo(() => calcularSubrayados(comentarios), [comentarios]);
+  const huerfanosDibujo = useMemo(() => clasificarDibujos(dibujos).huerfanos, [dibujos]);
 
   function revisar() {
     alAbrirPanel();
@@ -324,6 +331,8 @@ export function NotaVista({
               version={carga.version}
               alCambiar={alCambiar}
               subrayados={subrayadosActuales}
+              dibujos={dibujos}
+              registroDibujos={registroDibujos.current}
               activo={seleccionado}
               soloLectura={soloLectura}
               reemplazo={vistaEnVivo}
@@ -342,6 +351,7 @@ export function NotaVista({
           ) : (
             <VistaPrevia texto={carga.texto} />
           )}
+          <DibujosHuerfanos dibujos={huerfanosDibujo} registro={registroDibujos.current} />
         </div>
       ) : null}
       {mensajeError ? (

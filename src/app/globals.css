@@ -875,6 +875,47 @@ textarea {
   background-color: var(--maca-acento-suave);
 }
 
+/* Dibujos de la IA bajo su párrafo */
+.dibujo {
+  margin: var(--maca-space-3) var(--maca-space-3) var(--maca-space-4);
+  padding: var(--maca-space-3);
+  border: 1px solid var(--maca-linea);
+  border-radius: var(--maca-radio-tarjeta);
+  background: var(--maca-superficie);
+  color: var(--maca-tinta);
+}
+.dibujo-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 480px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.dibujo-svg text {
+  fill: currentColor;
+  stroke: none;
+  font-family: var(--maca-sans);
+}
+.dibujo-titulo {
+  margin-top: var(--maca-space-2);
+  font-family: var(--maca-mono);
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--maca-tinta-3);
+}
+.dibujos-huerfanos {
+  flex: none;
+  padding: var(--maca-space-4) 0 var(--maca-space-1);
+  border-top: 1px solid var(--maca-linea);
+}
+.dibujos-huerfanos > .etiqueta-grupo {
+  padding: 0 var(--maca-space-4);
+}
+
 /* Etiqueta */
 .etiqueta {
   display: inline-flex;

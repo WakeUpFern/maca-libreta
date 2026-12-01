@@ -2,7 +2,7 @@
 
 Especificación técnica del MVP web. Deriva de `docs/descripcion.md` (fuente de verdad del producto). Si el código contradice este archivo, gana este archivo o se actualiza aquí primero (ver `CLAUDE.md`).
 
-Estado: **borrador de fase 1, pendiente de aprobación.** Nada de la fase 2 se implementa hasta que se apruebe.
+Estado: **aprobado (fase 1).** Las decisiones de la sección 1 marcadas como *confirmado* las tomó Fernando el 2026-12-01; las demás siguen siendo supuestos.
 
 ## Índice
 
@@ -30,14 +30,14 @@ Cada pregunta abierta de la descripción tiene aquí una decisión. Todas son **
 
 | # | Pregunta | Decisión (supuesto) | Por qué |
 | --- | --- | --- | --- |
-| S1 | ¿Dónde corre el MVP? | Solo local con `pnpm dev` / `pnpm start`. Docker queda fuera del MVP; la arquitectura no lo impide. | Lo más simple. El servidor necesita disco persistente y git del sistema. |
-| S2 | ¿Un repo por usuario o por carpeta? | **Un repo git por usuario** con todas sus notas. La ruta se fija con `MACA_NOTES_DIR` (default `~/maca-notas`). Si la carpeta no es repo, el servidor hace `git init` y un commit inicial. | Un solo historial, un solo lock, un solo remoto. |
-| S3 | ¿Modo escribir edita directo o propone? | **Edita directo.** Cada turno es un commit revertible con un clic. Las propuestas tipo "sugerencias de Google Docs" quedan para después. | Git ya da revisión y reversa; propuestas duplican esa lógica. |
-| S4 | ¿Qué provider de AI SDK envuelve el Claude Agent SDK? | El MVP **no depende** de él. Los dos proveedores obligatorios son uno en la nube con API key (Anthropic) y Ollama local. El provider del Agent SDK entra como opcional detrás de una bandera (`MACA_ENABLE_CLAUDE_AGENT_SDK=1`) cuando se confirme uno mantenido. Candidato a evaluar: la comunidad mantiene providers de AI SDK que envuelven el Agent SDK; se verifica mantenimiento, licencia y política de Anthropic vigente antes de activarlo. | Evita bloquear el MVP en una dependencia incierta. |
-| S5 | Licencia | **MIT.** | La más simple; se puede cambiar a AGPL antes del primer release público. |
-| S6 | Dirección visual | Interfaz sobria y neutral en el MVP, con tokens CSS (`--maca-*`) para poder cambiarla sin tocar componentes. Se define antes del ticket de UI (ver [15](#15-plan-de-tickets-para-la-fase-2)). | No bloquea el núcleo, que va primero. |
+| S1 | ¿Dónde corre el MVP? | **Confirmado: Docker.** Se entrega `Dockerfile` y `docker-compose.yml`; el vault se monta como volumen y el puerto se publica solo en `127.0.0.1`. Para desarrollo sigue existiendo `pnpm dev`. | Preferencia de Fernando. El servidor necesita disco persistente y git del sistema, que la imagen incluye. |
+| S2 | ¿Un repo por usuario o por carpeta? | **Confirmado: modelo de vault como Obsidian.** El usuario elige una carpeta (el *vault*) y esa carpeta es un repo git con todas sus notas. Una instancia del servidor sirve un vault a la vez, fijado con `MACA_VAULT_DIR` (en Docker, el volumen montado en `/vault`). Si la carpeta no es repo, el servidor hace `git init` y un commit inicial. Cambiar de vault desde la interfaz queda para después. | Un solo historial, un solo lock, un solo remoto por vault. |
+| S3 | ¿Modo escribir edita directo o propone? | **Confirmado: edita directo.** Cada turno es un commit revertible con un clic. | Git ya da revisión y reversa. |
+| S4 | Proveedores | **Agnóstico.** El MVP trae dos tipos de proveedor: **compatible con OpenAI** (configurable con `baseURL` y el nombre de la variable de entorno de su key; sirve para NVIDIA NIM, DeepSeek, Qwen/DashScope, OpenRouter, OpenAI, etc.) y **Ollama**. Anthropic con API key es opcional. El Claude Agent SDK queda fuera del MVP. Qué proveedor usar en la práctica se investiga en otro hilo. | Fernando aún no decide proveedor; la capa no debe depender de esa decisión. |
+| S5 | Licencia | **Confirmado: MIT.** | Decisión de Fernando. |
+| S6 | Dirección visual | **Confirmado: guía de diseño de FEBAcode** (`docs/diseno/guia-febacode.md`): Manrope, tinta azul marino, un acento del logo, esquinas de 14 px, base neutra. Los tokens de la guía se vuelven variables CSS `--maca-*`. | Decisión de Fernando. |
 | S7 | Nombre "Maca Libreta" | Se usa como nombre de trabajo. La confirmación con el dueño de Mácara y la disponibilidad en GitHub, npm y dominio siguen **abiertas** y las resuelve Fernando. | Depende de una persona fuera del proyecto. |
-| S8 | Suscripciones de IA sin créditos de API | Ver [12.3](#123-suscripciones-supuesto-y-pregunta-abierta). El MVP no usa ninguna suscripción por OAuth. | No hay vía oficial; ver investigación de Fernando. |
+| S8 | Suscripciones de IA sin créditos de API | Ver [12.3](#123-suscripciones). El MVP no usa ninguna suscripción por OAuth. | No hay vía oficial. |
 | S9 | Concurrencia | Un solo usuario y **un turno de IA a la vez por repo** (mutex en el servidor). | MVP de un usuario. |
 | S10 | Autosave | El cliente guarda el texto con debounce de 800 ms; el servidor agrupa en un commit tras **30 s** sin guardados o antes de cada turno de IA. | Valores de la descripción ("cada N segundos"); N configurable. |
 | S11 | Durante un turno de IA | En modo **escribir** el editor de esa nota queda de solo lectura hasta `turn.end`. En modo **comentar** el usuario puede seguir escribiendo. | El modo comentar no toca el `.md`, así que no hay carrera sobre el texto. |
@@ -79,14 +79,14 @@ tests/
   e2e/                     # Playwright, criterios de interfaz
 ```
 
-**Dependencias previstas:** `next`, `react`, `ai` (Vercel AI SDK) y sus providers (`@ai-sdk/anthropic`, `@ai-sdk/openai-compatible` para Ollama y OpenRouter), `zod`, `simple-git`, `@codemirror/*`, `diff`, `isomorphic-dompurify`, `tailwindcss`, `vitest`, `@playwright/test`. Las versiones se fijan en `package.json` al iniciar la fase 2 con la estable de ese momento.
+**Dependencias previstas:** `next`, `react`, `ai` (Vercel AI SDK) y sus providers (`@ai-sdk/openai-compatible` para Ollama y cualquier API compatible con OpenAI, `@ai-sdk/anthropic` opcional), `zod`, `simple-git`, `@codemirror/*`, `diff`, `isomorphic-dompurify`, `tailwindcss`, `vitest`, `@playwright/test`. Las versiones se fijan en `package.json` al iniciar la fase 2 con la estable de ese momento.
 
 **Regla de import:** una prueba (o regla de lint) falla si algún archivo de `src/core/` importa `next`, `react` o `@/app`.
 
 ## 3. Repo de notas en disco
 
 ```
-$MACA_NOTES_DIR/
+$MACA_VAULT_DIR/
   .notes-app/
     config.json                     # config global (sin secretos)
   ideas/
@@ -174,7 +174,28 @@ export const Drawing = z.object({
 export const DrawingsFile = z.object({ version: z.literal(1), drawings: z.array(Drawing) });
 
 // ---- Modelos ----
-export const ProviderId = z.enum(["anthropic", "openai", "openrouter", "ollama", "claude-agent-sdk"]);
+// Id que el usuario le da a un proveedor configurado, p. ej. "nim", "deepseek", "ollama".
+export const ProviderId = z.string().regex(/^[a-z0-9][a-z0-9-]{0,31}$/);
+export const ProviderConfig = z.discriminatedUnion("kind", [
+  z.object({
+    id: ProviderId,
+    kind: z.literal("openai-compatible"),
+    baseURL: z.string().url(),
+    // Nombre de la variable de entorno que guarda la key, nunca la key.
+    apiKeyEnv: z.string().regex(/^[A-Z][A-Z0-9_]*_API_KEY$/),
+  }),
+  z.object({
+    id: ProviderId,
+    kind: z.literal("ollama"),
+    baseURL: z.string().url().default("http://127.0.0.1:11434/v1"),
+  }),
+  z.object({
+    id: ProviderId,
+    kind: z.literal("anthropic"),
+    apiKeyEnv: z.string().regex(/^[A-Z][A-Z0-9_]*_API_KEY$/).default("ANTHROPIC_API_KEY"),
+  }),
+]);
+export type ProviderConfig = z.infer<typeof ProviderConfig>;
 export const ModelRef = z.object({ provider: ProviderId, model: z.string().min(1).max(200) });
 export type ModelRef = z.infer<typeof ModelRef>;
 
@@ -193,10 +214,7 @@ export const AppConfig = z.object({
   version: z.literal(1),
   user: z.object({ name: z.string().min(1), email: z.string().email() }),
   defaultModel: ModelRef,
-  providers: z.object({
-    ollama: z.object({ baseURL: z.string().url().default("http://127.0.0.1:11434/v1") }).default({}),
-    openrouter: z.object({ baseURL: z.string().url().default("https://openrouter.ai/api/v1") }).default({}),
-  }).default({}),
+  providers: z.array(ProviderConfig).min(1), // ids únicos; defaultModel.provider debe existir
   autosaveCommitSeconds: z.number().int().min(5).max(3600).default(30),
   maxAgentSteps: z.number().int().min(1).max(20).default(8),
 }).strict(); // .strict() rechaza llaves extra, p. ej. un "apiKey" pegado a mano
@@ -229,7 +247,7 @@ export const Usage = z.object({
 });
 ```
 
-**Archivos por defecto.** Si `settings.json` no existe, la nota usa `{ version: 1, mode: "comment", instructions: "" }`. Si `config.json` no existe al arrancar, el servidor lo crea con `user` tomado de `git config user.name/email` (o `"Yo" <user@local>`) y `defaultModel` = Ollama `qwen3` como default seguro sin costo.
+**Archivos por defecto.** Si `settings.json` no existe, la nota usa `{ version: 1, mode: "comment", instructions: "" }`. Si `config.json` no existe al arrancar, el servidor lo crea con `user` tomado de `git config user.name/email` (o `"Yo" <user@local>`), un proveedor `ollama` y `defaultModel` = `{ provider: "ollama", model: "qwen3" }` como default sin costo.
 
 ## 5. API del servidor
 
@@ -598,47 +616,43 @@ Se aplica **antes** de guardar y otra vez **antes** de servir (defensa en profun
 
 ### 12.1 Registro
 
-`src/core/providers.ts` devuelve un `LanguageModel` del AI SDK a partir de un `ModelRef`. El resto de la app no sabe qué proveedor está en uso.
+`src/core/providers.ts` devuelve un `LanguageModel` del AI SDK a partir de un `ModelRef` y la lista `config.providers`. El resto de la app no sabe qué proveedor está en uso.
 
-| `provider` | Paquete | Key (variable de entorno) | MVP |
-| --- | --- | --- | --- |
-| `anthropic` | `@ai-sdk/anthropic` | `ANTHROPIC_API_KEY` | Sí (proveedor en la nube obligatorio) |
-| `ollama` | `@ai-sdk/openai-compatible` con `baseURL` de config | — | Sí (local obligatorio) |
-| `openai` | `@ai-sdk/openai` | `OPENAI_API_KEY` | Sí, si está configurado |
-| `openrouter` | `@ai-sdk/openai-compatible` | `OPENROUTER_API_KEY` | Sí, si está configurado |
-| `claude-agent-sdk` | provider comunitario (S4) | — (usa la sesión del Agent SDK) | Opcional, detrás de bandera |
+| `kind` | Paquete | Key | Ejemplos de `baseURL` | MVP |
+| --- | --- | --- | --- | --- |
+| `openai-compatible` | `@ai-sdk/openai-compatible` | variable nombrada en `apiKeyEnv` | NVIDIA NIM `https://integrate.api.nvidia.com/v1`, DeepSeek `https://api.deepseek.com/v1`, Qwen (DashScope, modo compatible), OpenRouter `https://openrouter.ai/api/v1` | Sí (obligatorio) |
+| `ollama` | `@ai-sdk/openai-compatible` | — | `http://127.0.0.1:11434/v1`; en Docker, `http://host.docker.internal:11434/v1` | Sí (obligatorio) |
+| `anthropic` | `@ai-sdk/anthropic` | `ANTHROPIC_API_KEY` | — | Opcional |
 
-Requisito para cualquier modelo: tool calling y streaming. Si el modelo responde sin soportar herramientas, el turno termina con error `model_unsupported`.
+Los ejemplos de `baseURL` son orientativos: se verifican contra la documentación de cada proveedor al configurarlo. Requisito para cualquier modelo: tool calling y streaming. Si el modelo responde sin soportar herramientas, el turno termina con error `model_unsupported`.
+
+`GET /api/providers` lista los proveedores de `config.providers` con `configured: boolean` (si existe la variable de su key) y, para Ollama, sus modelos (`GET /api/tags`). Nunca devuelve keys.
 
 ### 12.2 Selección
 
-Modelo efectivo de un turno = `settings.model ?? config.defaultModel`. El selector de la interfaz permite cambiar ambos. Cambiar de proveedor no requiere tocar código (criterio de aceptación).
+Modelo efectivo de un turno = `settings.model ?? config.defaultModel`. El selector de la interfaz permite cambiar ambos. Cambiar de proveedor no requiere tocar código (criterio de aceptación); agregar uno nuevo compatible con OpenAI solo requiere editar `config.json` y el `.env`.
 
-### 12.3 Suscripciones: supuesto y pregunta abierta
+### 12.3 Suscripciones
 
-**Contexto (investigación de Fernando).** No hay una forma oficial de usar una suscripción de IA de consumo (Claude Pro/Max, ChatGPT Plus/Pro) desde una app de terceros sin gastar créditos de API. Lo más cercano que encontró es **gptel**, un paquete de Emacs que puede autenticarse por OAuth con una cuenta de ChatGPT.
+**Contexto.** No hay una forma oficial de usar una suscripción de IA de consumo (Claude Pro/Max, ChatGPT Plus/Pro) desde una app de terceros sin gastar créditos de API (investigación de Fernando).
 
-**Supuestos para el MVP:**
+**Decisiones:**
 
-- La app **no implementa OAuth propio** de Claude ni de ningún otro proveedor (regla de `CLAUDE.md`). Anthropic prohíbe que apps de terceros usen el login de Free/Pro/Max para enviar peticiones a nombre del usuario.
-- La única vía contemplada para la suscripción de Claude es el **Claude Agent SDK**, que según la descripción cobra ese uso contra un crédito mensual aparte a tarifa de API. Es decir: incluso esa vía consume créditos, lo que coincide con la investigación.
-- El costo se controla con el contador de tokens y con Ollama local como alternativa sin costo por token.
+- La app **no implementa OAuth propio** de Claude ni de ningún otro proveedor (regla de `CLAUDE.md`).
+- **No se usa gptel.** El cliente final de Emacs es un plugin propio que habla con la API de este servidor; el agente vive en el servidor.
+- El costo se controla con el contador de tokens, proveedores baratos o gratuitos compatibles con OpenAI y Ollama local.
 
-**Preguntas abiertas:**
-
-- [ ] ¿El cliente Emacs (post-MVP) debería poder delegar en **gptel** como backend de modelo cuando el usuario ya lo tiene configurado? Implicaría que el bucle del agente corra en Emacs en vez del servidor, lo que choca con "la lógica del agente vive en el servidor". Alternativa: el servidor sigue siendo el agente y Emacs solo es cliente. Hay que decidirlo antes del cliente Emacs.
-- [ ] Antes de soportar cualquier login por OAuth de un tercero (como el de ChatGPT que usa gptel), verificar los términos vigentes de ese proveedor. Hasta entonces no se implementa.
-- [ ] Revisar la política de Anthropic sobre el Agent SDK y suscripciones antes de publicar (la descripción ya lo pide).
+**Pendiente:** elegir proveedor por defecto (NIM gratuito, créditos de DeepSeek o Qwen, agente en Google Colab, etc.). Se investiga en otro hilo; no cambia esta especificación porque todos entran como `openai-compatible` u `ollama`.
 
 ## 13. Seguridad y secretos
 
-- **Keys solo en el entorno** del proceso (`.env.local` en la carpeta de la app, ignorado por git). Nunca en `config.json` (rechazado por `.strict()`), `settings.json`, el repo de notas, logs, commits ni respuestas de la API.
+- **Keys solo en el entorno** del proceso (`.env` junto a `docker-compose.yml` o `.env.local` en desarrollo, ambos ignorados por git). `config.json` solo guarda el *nombre* de la variable (`apiKeyEnv`). Nunca en `config.json` (rechazado por `.strict()`), `settings.json`, el repo de notas, logs, commits ni respuestas de la API.
 - El logger del servidor pasa todo por una función `redact()` que reemplaza los valores de las variables `*_API_KEY` presentes en el entorno.
 - Los mensajes de error de proveedores se registran sin headers ni cuerpo de la petición.
-- El servidor escucha solo en `127.0.0.1` por defecto. Para exponerlo hay que hacerlo a propósito (fuera del MVP: no hay autenticación).
+- El servidor escucha solo en `127.0.0.1` por defecto; en Docker escucha en `0.0.0.0` dentro del contenedor, pero `docker-compose.yml` publica el puerto solo en `127.0.0.1:3000`. Exponerlo a la red es fuera del MVP (no hay autenticación).
 - SVG sanitizado al guardar y al servir (sección 11).
 - El markdown de la vista previa se renderiza sin HTML crudo (o con HTML sanitizado por DOMPurify).
-- Rutas validadas contra traversal (`..`, rutas absolutas, symlinks que salgan del repo: se resuelve `realpath` y se exige que quede dentro de `MACA_NOTES_DIR`).
+- Rutas validadas contra traversal (`..`, rutas absolutas, symlinks que salgan del repo: se resuelve `realpath` y se exige que quede dentro de `MACA_VAULT_DIR`).
 
 ## 14. Plan de pruebas
 
@@ -658,8 +672,8 @@ Vitest para núcleo y API (repos git temporales reales, sin mocks de git). El mo
 | AC7 | `replace` con texto ausente o repetido falla sin tocar el archivo | `edit-ops.test.ts`: 0 y 2 ocurrencias → error, contenido idéntico. API: turno cuyo único `replace` falla → `noop`, sin commit | Núcleo + API |
 | AC8 | "Dibuja" muestra SVG animado y lo guarda en `drawings/` | API: turno `draw` → archivo en `.meta/drawings/`, entrada en `drawings.json`, eventos `drawing.element` en orden. E2E: los `path` tienen `stroke-dashoffset` animado | API + E2E |
 | AC9 | SVG con `<script>` u `onload` se sanitiza al guardar y mostrar | `svg-sanitize.test.ts` con corpus de vectores (`script`, `onload`, `foreignObject`, `href="javascript:"`, `use`, `style`, entidades) → ninguno sobrevive. API: el archivo guardado no los contiene; `GET` los vuelve a sanitizar aunque se escriban a mano en disco | Núcleo + API |
-| AC10 | Mismo flujo con modelo en la nube y Ollama sin tocar código | Prueba parametrizada sobre el registro: `anthropic` y `ollama` resuelven a modelos válidos y el mismo turno simulado pasa por ambos caminos. Prueba real opcional con Ollama marcada `@ollama` (se corre a mano o en una máquina con Ollama) | Núcleo + manual |
-| AC11 | Keys fuera del repo de notas y de logs | Con `ANTHROPIC_API_KEY=sk-test-SENTINEL`: correr turnos (incluido uno que falla en el proveedor) y buscar `SENTINEL` en todo el repo de notas (incluido `.git`), en la salida capturada del logger y en respuestas de la API → 0 apariciones. `PUT /api/config` con `apiKey` → 400 | API |
+| AC10 | Mismo flujo con modelo en la nube y Ollama sin tocar código | Prueba parametrizada sobre el registro: un proveedor `openai-compatible` y uno `ollama` resuelven a modelos válidos y el mismo turno simulado pasa por ambos caminos. Prueba real opcional con Ollama marcada `@ollama` (se corre a mano o en una máquina con Ollama) | Núcleo + manual |
+| AC11 | Keys fuera del repo de notas y de logs | Con un proveedor `openai-compatible` cuyo `apiKeyEnv` vale `sk-test-SENTINEL`: correr turnos (incluido uno que falla en el proveedor) y buscar `SENTINEL` en todo el repo de notas (incluido `.git`), en la salida capturada del logger y en respuestas de la API → 0 apariciones. `PUT /api/config` con `apiKey` → 400 | API |
 
 ### 14.2 Otras pruebas del núcleo
 
@@ -688,7 +702,7 @@ Orden propuesto. El núcleo va primero y en serie (regla de `CLAUDE.md`); la int
 | 005 | `notes-repo.ts`: fs, git, mutex, autosave, revert | Sonnet | 002 | 007 |
 | 006 | `comments-store.ts` y `drawings-store.ts` con reanclaje en commit | Sonnet | 003, 005 | — |
 | 007 | `svg-sanitize.ts` con corpus de vectores | Haiku | 002 | 003, 004, 005 |
-| 008 | `providers.ts` (Anthropic, OpenAI, OpenRouter, Ollama) y redacción de logs | Haiku | 002 | 003–007 |
+| 008 | `providers.ts` (openai-compatible, Ollama, Anthropic opcional) y redacción de logs | Haiku | 002 | 003–007 |
 | 009 | Agente: `tools.ts`, `prompts.ts`, `turn.ts` con modelo simulado | Opus (transversal, núcleo) | 004, 006, 007, 008 | — |
 | 010 | Rutas API y SSE (sección 5 y 6) | Sonnet | 009 | — |
 | 011 | UI: lista de notas, editor CodeMirror, vista previa, autosave | Sonnet | 010 | 013 |
@@ -696,6 +710,7 @@ Orden propuesto. El núcleo va primero y en serie (regla de `CLAUDE.md`); la int
 | 013 | UI: historial, diff y revertir | Haiku | 010 | 011 |
 | 014 | UI: dibujos animados | Sonnet | 012 | 015 |
 | 015 | UI: settings por nota, selector de modelo, contador de tokens | Haiku | 011 | 014 |
-| 016 | E2E de AC3, AC4, AC8 | Sonnet | 012, 014 | — |
+| 016 | E2E de AC3, AC4, AC8 | Sonnet | 012, 014 | 017 |
+| 017 | `Dockerfile`, `docker-compose.yml`, `.env.example`, README de arranque | Haiku | 010 | 011–016 |
 
-Antes del ticket 011 se decide la dirección visual (S6).
+La interfaz (011–015) sigue `docs/diseno/guia-febacode.md`.

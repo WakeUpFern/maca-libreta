@@ -1,6 +1,6 @@
 # 002 — Esquemas Zod y validación de rutas
 
-**Estado:** pendiente
+**Estado:** aprobado
 **Modelo asignado:** haiku
 **Historial:** —
 
@@ -50,3 +50,8 @@ Reglas de `normalizeNotePath` (§3): relativa, separador `/`, ningún segmento v
 
 - No implementes lógica de anclaje, git ni herramientas; solo esquemas y rutas.
 - No cambies los nombres ni las formas de `SPEC.md`. Si algo de la SPEC no compila con Zod 4, repórtalo como supuesto con el ajuste mínimo.
+
+## Reporte y revisión
+
+- worker-haiku: rama `task/002-esquemas-y-rutas` @ 6134dcd (no entregó reporte formal; el líder verificó typecheck y 48 pruebas en verde).
+- Líder: aprobado.

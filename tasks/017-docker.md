@@ -1,6 +1,6 @@
 # 017 — Docker
 
-**Estado:** aprobado
+**Estado:** integrado (1197af3)
 **Modelo asignado:** haiku
 **Historial:** —
 

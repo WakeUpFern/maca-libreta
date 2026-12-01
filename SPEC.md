@@ -102,6 +102,7 @@ $MACA_VAULT_DIR/
 - Una nota es cualquier `*.md` fuera de `.notes-app/` y de carpetas `*.md.meta/`.
 - `.meta/` se crea perezosamente (solo cuando hay comentarios, dibujos o settings distintos del default).
 - Renombrar o borrar una nota mueve o borra su `.meta/` en el mismo commit.
+- `drawing.file` solo puede ser `drawings/d_<ULID>.svg`; otro valor es `invalid_meta`. Un dibujo cuyo `.svg` falta o no pasa el sanitizado se omite al servir y se registra en el log.
 - Rutas válidas: relativas, segmentos sin `..`, sin empezar con `.`, terminan en `.md`, máximo 255 bytes. Se normalizan a NFC. Cualquier otra ruta responde 400.
 - El `.md` se lee y escribe como UTF-8 sin tocar finales de línea ni salto final: el servidor nunca normaliza el contenido.
 

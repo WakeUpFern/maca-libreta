@@ -1,6 +1,6 @@
 # 006 — Almacén de comentarios y dibujos con reanclaje
 
-**Estado:** pendiente
+**Estado:** aprobado
 **Modelo asignado:** sonnet
 **Historial:** —
 
@@ -52,3 +52,8 @@ Generación de ULID sin dependencias (o `ulid` si prefieres, anotándolo).
 ## Fuera de alcance
 
 - No implementes herramientas del agente ni rutas API.
+
+## Reporte y revisión
+
+- worker-sonnet: PASS, rama `task/006-comentarios-y-dibujos` @ 6b85e3f; 213 pruebas en verde, AC4 de núcleo con tres flushes reales.
+- Líder: aprobado.

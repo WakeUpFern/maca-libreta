@@ -1,6 +1,6 @@
 # 020 — Parámetros de generación y razonamiento
 
-**Estado:** aprobado
+**Estado:** integrado (a01ecad)
 **Modelo asignado:** sonnet (toca el ejecutor del agente `turn.ts` y el contrato de eventos; varias piezas conectadas)
 **Historial:** —
 

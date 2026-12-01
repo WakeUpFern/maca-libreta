@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { Comment, Drawing, NoteSettings, Range } from "../../core/schemas";
+import { AppConfig, Comment, Drawing, ModelRef, NoteSettings, Range } from "../../core/schemas";
 
 export class ApiError extends Error {
   constructor(
@@ -24,6 +24,12 @@ const NoteDoc = z.object({
   drawings: z.array(Drawing.extend({ range: Range.nullable(), svg: z.string() })),
 });
 const SaveResult = z.object({ hash: z.string() });
+const ProviderList = z.object({
+  providers: z.array(z.object({ id: z.string(), configured: z.boolean(), models: z.array(z.string()).optional() })),
+});
+
+export type ProviderEntry = z.infer<typeof ProviderList>["providers"][number];
+export type NoteSettingsPatch = { mode?: NoteSettings["mode"]; instructions?: string; model?: ModelRef | null };
 
 export type NoteEntry = z.infer<typeof NoteList>["notes"][number];
 export type NoteDoc = z.infer<typeof NoteDoc>;
@@ -103,3 +109,20 @@ export function replyComment(path: string, id: string, body: string): Promise<Co
 
 export const replyWithAiUrl = (path: string, id: string) => `/api/comment/reply${query(path)}&id=${encodeURIComponent(id)}`;
 export const applyUrl = (path: string, id: string) => `/api/comment/apply${query(path)}&id=${encodeURIComponent(id)}`;
+
+
+export async function getProviders(): Promise<ProviderEntry[]> {
+  return (await request("/api/providers", ProviderList)).providers;
+}
+
+export function getConfig(): Promise<AppConfig> {
+  return request("/api/config", AppConfig);
+}
+
+export function putConfig(config: AppConfig): Promise<AppConfig> {
+  return request("/api/config", AppConfig, jsonInit("PUT", config));
+}
+
+export function saveNoteSettings(path: string, patch: NoteSettingsPatch): Promise<NoteSettings> {
+  return request(`/api/note/settings${query(path)}`, NoteSettings, jsonInit("PUT", patch));
+}

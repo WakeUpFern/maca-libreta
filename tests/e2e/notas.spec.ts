@@ -37,6 +37,7 @@ test("crear, escribir, autosave, recargar, renombrar y borrar", async ({ page })
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/previa.png` });
   await page.getByRole("tab", { name: "Editar" }).click();
 
+  await page.getByRole("button", { name: "Más" }).click();
   await page.getByRole("button", { name: "Renombrar" }).click();
   const renombrar = page.getByRole("dialog", { name: "Renombrar la nota" });
   await renombrar.getByLabel("Nombre de la nota").fill("ideas/hechas");
@@ -46,6 +47,7 @@ test("crear, escribir, autosave, recargar, renombrar y borrar", async ({ page })
   await expect(page.getByRole("textbox", { name: "Texto de la nota" })).toContainText("Primera idea");
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/editor.png` });
 
+  await page.getByRole("button", { name: "Más" }).click();
   await page.getByRole("button", { name: "Borrar" }).click();
   const borrar = page.getByRole("dialog", { name: "¿Borrar «hechas»?" });
   await borrar.getByRole("button", { name: "Borrar la nota" }).click();

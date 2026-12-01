@@ -12,6 +12,7 @@ import { EncabezadoVista } from "./components/EncabezadoVista";
 import { EstadoVacio } from "./components/EstadoVacio";
 import { Marca } from "./components/Marca";
 import { NotaVista } from "./components/NotaVista";
+import { SelectorModelo } from "./components/SelectorModelo";
 import { buildTree, noteTitle, toNotePath } from "./tree";
 
 type Lista = { fase: "cargando" } | { fase: "error"; mensaje: string } | { fase: "lista"; notas: NoteEntry[] };
@@ -158,6 +159,7 @@ export function Libreta() {
           ) : null}
           {lista.fase === "lista" && !hayNotas ? <p className="barra-aviso">Todavía no tienes notas.</p> : null}
           {hayNotas ? <ArbolNotas nodos={arbol} seleccionada={seleccionada} alElegir={elegir} /> : null}
+          <SelectorModelo alAvisar={setAviso} />
         </div>
       </aside>
 

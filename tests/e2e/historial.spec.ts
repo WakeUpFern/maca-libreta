@@ -8,6 +8,7 @@ const creadas: string[] = [];
 
 const editor = (page: Page) => page.getByRole("textbox", { name: "Texto de la nota" });
 const dialogo = (page: Page) => page.getByRole("dialog", { name: /Historial de/ });
+const abrirMenuMas = async (page: Page) => page.getByRole("button", { name: "Más" }).click();
 
 async function crearNota(request: APIRequestContext, path: string) {
   const respuesta = await request.post("/api/notes", { data: { path, content: TEXTO } });
@@ -44,6 +45,7 @@ test("un turno de IA aparece marcado en el historial y revertirlo deja la nota c
   await expect(editor(page)).toContainText(MARCA_IA);
   await expect(page.getByTestId("trabajando")).toHaveCount(0);
 
+  await abrirMenuMas(page);
   await page.getByRole("button", { name: "Historial" }).click();
   const panel = dialogo(page);
   await expect(panel).toBeVisible();
@@ -69,6 +71,7 @@ test("en un teléfono el historial cabe en la pantalla y se apila", async ({ pag
   const path = "hist/telefono.md";
   await crearNota(request, path);
   await abrirNota(page, path);
+  await abrirMenuMas(page);
   await page.getByRole("button", { name: "Historial" }).click();
   const panel = dialogo(page);
   await expect(panel).toBeVisible();

@@ -1,6 +1,6 @@
 "use client";
 
-import { History, MessageSquare, Pencil, Sparkles, Trash2 } from "lucide-react";
+import { History, MessageSquare, Pencil, Sparkles, SlidersHorizontal, Trash2 } from "lucide-react";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { TurnEvent } from "../../../core/agent/events";
@@ -21,6 +21,7 @@ import { noteTitle, toNotePath } from "../tree";
 import { useNota, type Guardado } from "../useNota";
 import { useTurno, type ResultadoTurno } from "../useTurno";
 import type { Aviso } from "./AvisoFlotante";
+import { AjustesNota } from "./AjustesNota";
 import { Boton } from "./Boton";
 import { Campo } from "./Campo";
 import type { MensajeChat } from "./ChatNota";
@@ -29,6 +30,7 @@ import { Dialogo } from "./Dialogo";
 import { Editor } from "./Editor";
 import { EncabezadoVista } from "./EncabezadoVista";
 import { EstadoVacio } from "./EstadoVacio";
+import { MenuMas } from "./MenuMas";
 import { PanelHistorial } from "./PanelHistorial";
 import { MenuSeleccion, type AccionSeleccion } from "./MenuSeleccion";
 import { PanelComentarios } from "./PanelComentarios";
@@ -82,6 +84,8 @@ export function NotaVista({
   const [mensajesChat, setMensajesChat] = useState<MensajeChat[]>([]);
   const [historialAbierto, setHistorialAbierto] = useState(false);
   const registroDibujos = useRef<Registro>(new Map());
+  const [ajustesAbierto, setAjustesAbierto] = useState(false);
+  const [uso, setUso] = useState<{ entrada: number | null; salida: number | null } | null>(null);
 
   const titulo = noteTitle(path);
   const { carga, guardado, mensajeError, comentarios, setComentarios, dibujos, setDibujos, modo: modoNota, alCambiar, guardarAhora, refrescar } = useNota({
@@ -98,6 +102,8 @@ export function NotaVista({
         setDibujos((actuales) => aplicarEventoDibujo(actuales, evento));
       } else if (evento.type === "note.preview") {
         setVistaEnVivo(evento.content);
+      } else if (evento.type === "usage") {
+        setUso({ entrada: evento.inputTokens, salida: evento.outputTokens });
       }
     },
     [setComentarios, setDibujos],
@@ -294,19 +300,39 @@ export function NotaVista({
               Revisar la nota
             </Boton>
             <Pestanas etiqueta="Modo de la nota" opciones={MODOS} valor={modo} alCambiar={setModo} />
-            <Boton
-              icono={<History size={15} strokeWidth={1.75} aria-hidden="true" />}
-              disabled={carga.fase !== "lista" || turno.estado.activo}
-              onClick={() => setHistorialAbierto(true)}
-            >
-              Historial
-            </Boton>
-            <Boton icono={<Pencil size={15} strokeWidth={1.75} aria-hidden="true" />} onClick={() => abrirDialogo("renombrar")}>
-              Renombrar
-            </Boton>
-            <Boton icono={<Trash2 size={15} strokeWidth={1.75} aria-hidden="true" />} onClick={() => abrirDialogo("borrar")}>
-              Borrar
-            </Boton>
+            {uso ? (
+              <p className="uso-turno" data-testid="uso-turno">
+                <span>Último turno</span>
+                <span className="uso-cifra">{uso.entrada ?? "—"} entrada</span>
+                <span className="uso-cifra">{uso.salida ?? "—"} salida</span>
+              </p>
+            ) : null}
+            <MenuMas
+              acciones={[
+                {
+                  etiqueta: "Ajustes",
+                  icono: <SlidersHorizontal size={15} strokeWidth={1.75} aria-hidden="true" />,
+                  disabled: turno.estado.activo,
+                  onClick: () => setAjustesAbierto(true),
+                },
+                {
+                  etiqueta: "Historial",
+                  icono: <History size={15} strokeWidth={1.75} aria-hidden="true" />,
+                  disabled: carga.fase !== "lista" || turno.estado.activo,
+                  onClick: () => setHistorialAbierto(true),
+                },
+                {
+                  etiqueta: "Renombrar",
+                  icono: <Pencil size={15} strokeWidth={1.75} aria-hidden="true" />,
+                  onClick: () => abrirDialogo("renombrar"),
+                },
+                {
+                  etiqueta: "Borrar",
+                  icono: <Trash2 size={15} strokeWidth={1.75} aria-hidden="true" />,
+                  onClick: () => abrirDialogo("borrar"),
+                },
+              ]}
+            />
             <Boton
               soloIcono
               etiqueta={panelAbierto ? "Cerrar comentarios" : "Abrir comentarios"}
@@ -379,6 +405,20 @@ export function NotaVista({
             anfitrionPanel,
           )
         : null}
+
+      {ajustesAbierto ? (
+        <AjustesNota
+          path={path}
+          titulo={titulo}
+          alCerrar={() => setAjustesAbierto(false)}
+          alGuardado={() => {
+            void refrescar().catch(() =>
+              alAvisar({ texto: "Guardé los ajustes, pero no pude actualizar la nota. Recarga la página.", tipo: "error" }),
+            );
+          }}
+          alAvisar={alAvisar}
+        />
+      ) : null}
 
       <PanelHistorial
         abierto={historialAbierto}

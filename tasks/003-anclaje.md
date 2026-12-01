@@ -1,6 +1,6 @@
 # 003 — Anclaje y reanclaje de comentarios
 
-**Estado:** aprobado
+**Estado:** integrado (61f22c9)
 **Modelo asignado:** sonnet (algoritmo con decisiones locales: puntaje, ventanas aproximadas)
 **Historial:** —
 

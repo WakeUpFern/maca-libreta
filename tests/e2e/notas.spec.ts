@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 
 const SHOTS = process.env.MACA_SHOTS_DIR;
@@ -74,4 +76,80 @@ test("a 390 px la lista de notas se abre desde el botón de la barra", async ({ 
   await expect(page.getByRole("navigation", { name: "Notas" })).toBeVisible();
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/movil.png` });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
+function contenido(nombre: string): string {
+  const dir = process.env.MACA_E2E_VAULT;
+  if (!dir) throw new Error("MACA_E2E_VAULT no está definido: lo fija playwright.config.ts");
+  return readFileSync(join(dir, `${nombre}.md`), "utf8");
+}
+
+async function esperarContenido(nombre: string, esperado: string) {
+  await expect.poll(() => contenido(nombre)).toBe(esperado);
+}
+
+test.describe("formato de texto", () => {
+  test("la barra aplica negrita a la palabra seleccionada", async ({ page }) => {
+    await page.goto("/");
+    await crearNota(page, "formato-barra");
+    const editor = page.getByRole("textbox", { name: "Texto de la nota" });
+    await editor.click();
+    await page.keyboard.type("hola palabra fin");
+    for (let i = 0; i < " fin".length; i++) await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("Shift+Control+ArrowLeft");
+    const negrita = page.getByRole("toolbar", { name: "Formato" }).getByRole("button", { name: "Negrita" });
+    await expect(negrita).toHaveAttribute("aria-pressed", "false");
+    await negrita.click();
+    await expect(negrita).toHaveAttribute("aria-pressed", "true");
+    await expect(editor).toBeFocused();
+    await esperarGuardado(page);
+    await esperarContenido("formato-barra", "hola **palabra** fin");
+  });
+
+  test("Ctrl+B aplica negrita", async ({ page }) => {
+    await page.goto("/");
+    await crearNota(page, "formato-atajo");
+    await page.getByRole("textbox", { name: "Texto de la nota" }).click();
+    await page.keyboard.type("hola palabra");
+    await page.keyboard.press("Shift+Control+ArrowLeft");
+    await page.keyboard.press("Control+b");
+    await esperarGuardado(page);
+    await esperarContenido("formato-atajo", "hola **palabra**");
+  });
+
+  test("el menú de párrafo antepone ## con «Título 2»", async ({ page }) => {
+    await page.goto("/");
+    await crearNota(page, "formato-titulo");
+    await page.getByRole("textbox", { name: "Texto de la nota" }).click();
+    await page.keyboard.type("Mi título");
+    await page.getByRole("button", { name: /Estilo de párrafo/ }).click();
+    await page.getByRole("button", { name: "Título 2" }).click();
+    await esperarGuardado(page);
+    await esperarContenido("formato-titulo", "## Mi título");
+    await expect(page.getByRole("button", { name: /Estilo de párrafo/ })).toContainText("Título 2");
+  });
+
+  test("Enter continúa una lista con viñetas", async ({ page }) => {
+    await page.goto("/");
+    await crearNota(page, "formato-lista");
+    await page.getByRole("textbox", { name: "Texto de la nota" }).click();
+    await page.keyboard.type("- a");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("b");
+    await esperarGuardado(page);
+    await esperarContenido("formato-lista", "- a\n- b");
+  });
+
+  test("la barra se recorre con flechas y cabe a 390 px", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 800 });
+    await page.goto("/");
+    await crearNota(page, "formato-teclado");
+    const barra = page.getByRole("toolbar", { name: "Formato" });
+    await page.getByRole("button", { name: /Estilo de párrafo/ }).focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(barra.getByRole("button", { name: "Negrita" })).toBeFocused();
+    await page.keyboard.press("End");
+    await expect(barra.getByRole("button", { name: "Separador" })).toBeFocused();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  });
 });

@@ -1,6 +1,6 @@
 # 019 — e2e de dibujos estable
 
-**Estado:** aprobado
+**Estado:** integrado (313fad0)
 **Modelo asignado:** haiku
 **Historial:** —
 

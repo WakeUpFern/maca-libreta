@@ -1,6 +1,6 @@
 # 011 — Interfaz base: marco, lista de notas y editor
 
-**Estado:** aprobado
+**Estado:** integrado (a969378)
 **Modelo asignado:** sonnet
 **Historial:** —
 

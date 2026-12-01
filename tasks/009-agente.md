@@ -1,6 +1,6 @@
 # 009 — Agente: herramientas, prompts y turno
 
-**Estado:** pendiente
+**Estado:** aprobado
 **Modelo asignado:** opus (transversal y núcleo: une anclaje, edición, repo, comentarios, dibujos y proveedores)
 **Historial:** —
 
@@ -73,3 +73,8 @@ Reglas clave:
 ## Fuera de alcance
 
 - Rutas HTTP/SSE (ticket 010) e interfaz.
+
+## Reporte y revisión
+
+- worker-opus: PASS, rama `task/009-agente` @ 178cc64; 226 pruebas; mutaciones confirman que AC2 y AC2b detectan la ruptura de la invariante.
+- Líder: aprobado, incluida la propuesta de cambio a SPEC §2 y §6. Riesgo trasladado a 010: rutas que modifican `comments.json` deben tomar `withLock`.

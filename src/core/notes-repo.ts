@@ -1,0 +1,546 @@
+import { createHash, randomBytes } from "node:crypto";
+import { existsSync } from "node:fs";
+import { lstat, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { dirname, join, resolve, sep } from "node:path";
+import { simpleGit, type SimpleGit } from "simple-git";
+import type { AppConfig, CommitInfo } from "./schemas";
+import { log } from "./log";
+import { InvalidPathError, isNotePath, metaDirOf, normalizeNotePath, resolveInVault } from "./paths";
+
+export type Person = { name: string; email: string };
+export const AI_EMAIL = "ai@local";
+
+type RepoErrorCode =
+  | "not_found"
+  | "already_exists"
+  | "hash_mismatch"
+  | "turn_in_progress"
+  | "repo_busy"
+  | "revert_conflict"
+  | "invalid_meta";
+
+export class RepoError extends Error {
+  constructor(
+    readonly code: RepoErrorCode,
+    message: string,
+    readonly detail?: unknown,
+  ) {
+    super(message);
+    this.name = "RepoError";
+  }
+}
+
+export type FileChange = { path: string; content: string | null };
+
+export interface NotesRepo {
+  readonly dir: string;
+  listNotes(): Promise<{ path: string; updatedAt: string }[]>;
+  readNote(path: string): Promise<{ content: string; hash: string }>;
+  createNote(path: string, content: string): Promise<{ hash: string; sha: string }>;
+  saveNote(path: string, content: string, baseHash: string): Promise<{ hash: string }>;
+  renameNote(from: string, to: string): Promise<{ sha: string }>;
+  deleteNote(path: string): Promise<{ sha: string }>;
+  readFile(relPath: string): Promise<string | null>;
+  /** Escribe los archivos dados y hace UN commit solo con esas rutas. */
+  commitFiles(files: FileChange[], author: Person, message: string): Promise<{ sha: string } | { sha: null }>;
+  /** Commit del usuario "docs: autosave" con todo lo pendiente; no-op si no hay cambios. Llama a beforeUserCommit antes. */
+  flushUserChanges(): Promise<{ sha: string | null }>;
+  history(path: string, limit?: number): Promise<CommitInfo[]>;
+  diff(sha: string, path: string): Promise<{ sha: string; patch: string; files: string[] }>;
+  /** git revert de un commit de IA; vacía cambios del usuario antes. Conflicto -> abort + RepoError revert_conflict con el patch en detail. */
+  revert(sha: string, path: string, beforeCommit?: (paths: string[]) => Promise<FileChange[]>): Promise<{ sha: string }>;
+  /** Ejecuta fn con el mutex del repo; si está tomado lanza turn_in_progress. */
+  withLock<T>(fn: () => Promise<T>): Promise<T>;
+  close(): Promise<void>;
+}
+
+export function sha256(text: string): string {
+  return createHash("sha256").update(text, "utf8").digest("hex");
+}
+
+const SHA_PATTERN = /^[0-9a-f]{7,40}$/;
+const BUSY_MARKERS = ["MERGE_HEAD", "REVERT_HEAD", "CHERRY_PICK_HEAD"];
+const LITERAL = "--literal-pathspecs";
+const PLAIN = ["-c", "core.quotepath=off"];
+const FIELD = "\x1f";
+const RECORD = "\x1e";
+const AUTOSAVE_MESSAGE = "docs: autosave";
+
+type Options = {
+  dir: string;
+  user: Person;
+  autosaveCommitSeconds: number;
+  beforeUserCommit?: (changedNotes: string[]) => Promise<FileChange[]>;
+};
+
+function isErrno(error: unknown, code: string): boolean {
+  return error instanceof Error && "code" in error && error.code === code;
+}
+
+function lines(output: string): string[] {
+  return output.split("\n").filter((line) => line !== "");
+}
+
+function inNoteScope(file: string, notePath: string): boolean {
+  return file === notePath || file.startsWith(`${metaDirOf(notePath)}/`);
+}
+
+class Repo implements NotesRepo {
+  private tail: Promise<unknown> = Promise.resolve();
+  private turnHeld = false;
+  private timer: NodeJS.Timeout | undefined;
+  private closed = false;
+
+  constructor(private readonly options: Options, readonly dir: string) {}
+
+  private gitAs(person: Person): SimpleGit {
+    return simpleGit({
+      baseDir: this.dir,
+      config: [
+        `user.name=${person.name}`,
+        `user.email=${person.email}`,
+      ],
+    });
+  }
+
+  private get git(): SimpleGit {
+    return this.gitAs(this.options.user);
+  }
+
+  private enqueue<T>(fn: () => Promise<T>): Promise<T> {
+    const next = this.tail.then(fn);
+    this.tail = next.catch(() => undefined);
+    return next;
+  }
+
+  private assertNotBusy(): void {
+    for (const marker of BUSY_MARKERS) {
+      if (existsSync(join(this.dir, ".git", marker))) {
+        throw new RepoError("repo_busy", `el repo tiene una operación a medias (${marker}); resuélvela a mano`);
+      }
+    }
+  }
+
+  private async resolveRel(rel: string): Promise<string> {
+    const path = rel.normalize("NFC");
+    for (const segment of path.split("/")) {
+      if (segment === "" || segment === "." || segment === "..") {
+        throw new InvalidPathError(`ruta inválida: ${rel}`);
+      }
+      if (segment.toLowerCase() === ".git") throw new InvalidPathError("ruta inválida: .git");
+    }
+    const root = await realpath(this.dir);
+    let current = join(root, path);
+    for (;;) {
+      try {
+        const real = await realpath(current);
+        if (real !== root && !real.startsWith(root + sep)) {
+          throw new InvalidPathError("la ruta sale del vault");
+        }
+        break;
+      } catch (error) {
+        if (error instanceof InvalidPathError) throw error;
+        if (!isErrno(error, "ENOENT") && !isErrno(error, "ENOTDIR")) throw error;
+        const parent = dirname(current);
+        if (parent === current) throw error;
+        current = parent;
+      }
+    }
+    return join(root, path);
+  }
+
+  private async writeAtomic(abs: string, content: string | null): Promise<void> {
+    if (content === null) {
+      await rm(abs, { force: true });
+      return;
+    }
+    await mkdir(dirname(abs), { recursive: true });
+    const tmpDir = join(this.dir, ".git", "maca-tmp");
+    await mkdir(tmpDir, { recursive: true });
+    const tmp = join(tmpDir, randomBytes(8).toString("hex"));
+    await writeFile(tmp, content, "utf8");
+    try {
+      await rename(tmp, abs);
+    } catch (error) {
+      await rm(tmp, { force: true });
+      throw error;
+    }
+  }
+
+  private async writeChanges(files: FileChange[]): Promise<void> {
+    for (const file of files) {
+      await this.writeAtomic(await this.resolveRel(file.path), file.content);
+    }
+  }
+
+  private async head(): Promise<string> {
+    return (await this.git.raw(["rev-parse", "HEAD"])).trim();
+  }
+
+  private async tracked(path: string): Promise<boolean> {
+    return (await this.git.raw([LITERAL, "ls-files", "--", path])).trim() !== "";
+  }
+
+  private async usable(paths: string[]): Promise<string[]> {
+    const result: string[] = [];
+    for (const path of new Set(paths)) {
+      const onDisk = await lstat(join(this.dir, path)).then(
+        () => true,
+        () => false,
+      );
+      if (onDisk || (await this.tracked(path))) result.push(path);
+    }
+    return result;
+  }
+
+  private async commitPaths(person: Person, message: string, paths: string[]): Promise<string | null> {
+    const usable = await this.usable(paths);
+    if (usable.length === 0) return null;
+    await this.git.raw([LITERAL, "add", "-A", "--", ...usable]);
+    const staged = await this.git.raw([LITERAL, "diff", "--cached", "--name-only", "--", ...usable]);
+    if (staged.trim() === "") return null;
+    await this.gitAs(person).raw([LITERAL, "commit", "--no-verify", "--no-gpg-sign", "-m", message, "--", ...usable]);
+    return this.head();
+  }
+
+  private async changedPaths(): Promise<string[]> {
+    const output = await this.git.raw(["status", "--porcelain", "-z", "-uall"]);
+    const entries = output.split("\0").filter((entry) => entry !== "");
+    const paths: string[] = [];
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i]!;
+      paths.push(entry.slice(3));
+      if (entry[0] === "R" || entry[0] === "C") paths.push(entries[++i]!);
+    }
+    return paths;
+  }
+
+  private async flushInner(): Promise<{ sha: string | null }> {
+    this.clearTimer();
+    this.assertNotBusy();
+    const changed = await this.changedPaths();
+    if (changed.length === 0) return { sha: null };
+    const extras = (await this.options.beforeUserCommit?.(changed.filter(isNotePath))) ?? [];
+    await this.writeChanges(extras);
+    await this.git.raw(["add", "-A"]);
+    if ((await this.git.raw(["diff", "--cached", "--name-only"])).trim() === "") return { sha: null };
+    await this.git.raw(["commit", "--no-verify", "--no-gpg-sign", "-m", AUTOSAVE_MESSAGE]);
+    return { sha: await this.head() };
+  }
+
+  private clearTimer(): void {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = undefined;
+  }
+
+  private scheduleAutosave(): void {
+    this.clearTimer();
+    if (this.closed) return;
+    const timer = setTimeout(() => {
+      this.timer = undefined;
+      this.flushUserChanges().catch((error: unknown) => {
+        log.error("autosave falló", { message: error instanceof Error ? error.message : String(error) });
+        this.scheduleAutosave();
+      });
+    }, this.options.autosaveCommitSeconds * 1000);
+    timer.unref();
+    this.timer = timer;
+  }
+
+  async listNotes(): Promise<{ path: string; updatedAt: string }[]> {
+    const notes: { path: string; updatedAt: string }[] = [];
+    const walk = async (rel: string): Promise<void> => {
+      const entries = await readdir(join(this.dir, rel), { withFileTypes: true });
+      for (const entry of entries) {
+        if (entry.name.startsWith(".") || entry.name.endsWith(".md.meta")) continue;
+        const path = rel === "" ? entry.name : `${rel}/${entry.name}`;
+        if (entry.isDirectory()) await walk(path);
+        else if (entry.isFile() && isNotePath(path)) {
+          const { mtime } = await stat(join(this.dir, path));
+          notes.push({ path, updatedAt: mtime.toISOString() });
+        }
+      }
+    };
+    await walk("");
+    return notes.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  }
+
+  private async readNoteAt(path: string): Promise<string> {
+    const abs = await resolveInVault(this.dir, path);
+    try {
+      return await readFile(abs, "utf8");
+    } catch (error) {
+      if (isErrno(error, "ENOENT")) throw new RepoError("not_found", `la nota no existe: ${path}`);
+      throw error;
+    }
+  }
+
+  async readNote(path: string): Promise<{ content: string; hash: string }> {
+    const content = await this.readNoteAt(normalizeNotePath(path));
+    return { content, hash: sha256(content) };
+  }
+
+  async readFile(relPath: string): Promise<string | null> {
+    const abs = await this.resolveRel(relPath);
+    try {
+      return await readFile(abs, "utf8");
+    } catch (error) {
+      if (isErrno(error, "ENOENT")) return null;
+      throw error;
+    }
+  }
+
+  private async exists(abs: string): Promise<boolean> {
+    return lstat(abs).then(
+      () => true,
+      () => false,
+    );
+  }
+
+  createNote(path: string, content: string): Promise<{ hash: string; sha: string }> {
+    const note = normalizeNotePath(path);
+    return this.enqueue(async () => {
+      this.assertNotBusy();
+      const abs = await resolveInVault(this.dir, note);
+      if (await this.exists(abs)) throw new RepoError("already_exists", `la nota ya existe: ${note}`);
+      await this.writeAtomic(abs, content);
+      const sha = await this.commitPaths(this.options.user, `docs: crea ${note}`, [note]);
+      if (sha === null) throw new Error(`no se pudo commitear ${note}`);
+      return { hash: sha256(content), sha };
+    });
+  }
+
+  saveNote(path: string, content: string, baseHash: string): Promise<{ hash: string }> {
+    const note = normalizeNotePath(path);
+    return this.enqueue(async () => {
+      this.assertNotBusy();
+      const current = await this.readNoteAt(note);
+      if (sha256(current) !== baseHash) {
+        throw new RepoError("hash_mismatch", `la nota cambió en disco: ${note}`);
+      }
+      await this.writeAtomic(await resolveInVault(this.dir, note), content);
+      this.scheduleAutosave();
+      return { hash: sha256(content) };
+    });
+  }
+
+  renameNote(from: string, to: string): Promise<{ sha: string }> {
+    const source = normalizeNotePath(from);
+    const target = normalizeNotePath(to);
+    return this.withLock(() =>
+      this.enqueue(async () => {
+        this.assertNotBusy();
+        const absFrom = await resolveInVault(this.dir, source);
+        const absTo = await resolveInVault(this.dir, target);
+        if (!(await this.exists(absFrom))) throw new RepoError("not_found", `la nota no existe: ${source}`);
+        const absFromMeta = join(this.dir, metaDirOf(source));
+        const absToMeta = join(this.dir, metaDirOf(target));
+        if (source === target || (await this.exists(absTo)) || (await this.exists(absToMeta))) {
+          throw new RepoError("already_exists", `ya existe: ${target}`);
+        }
+        await mkdir(dirname(absTo), { recursive: true });
+        await rename(absFrom, absTo);
+        if (await this.exists(absFromMeta)) {
+          try {
+            await rename(absFromMeta, absToMeta);
+          } catch (error) {
+            await rename(absTo, absFrom);
+            throw error;
+          }
+        }
+        const sha = await this.commitPaths(this.options.user, `docs: renombra ${source} -> ${target}`, [
+          source,
+          target,
+          metaDirOf(source),
+          metaDirOf(target),
+        ]);
+        if (sha === null) throw new Error(`no se pudo commitear el renombrado de ${source}`);
+        return { sha };
+      }),
+    );
+  }
+
+  deleteNote(path: string): Promise<{ sha: string }> {
+    const note = normalizeNotePath(path);
+    return this.withLock(() =>
+      this.enqueue(async () => {
+        this.assertNotBusy();
+        const abs = await resolveInVault(this.dir, note);
+        if (!(await this.exists(abs))) throw new RepoError("not_found", `la nota no existe: ${note}`);
+        await rm(abs, { force: true });
+        await rm(join(this.dir, metaDirOf(note)), { recursive: true, force: true });
+        const sha = await this.commitPaths(this.options.user, `docs: borra ${note}`, [note, metaDirOf(note)]);
+        if (sha === null) throw new Error(`no se pudo commitear el borrado de ${note}`);
+        return { sha };
+      }),
+    );
+  }
+
+  commitFiles(files: FileChange[], author: Person, message: string): Promise<{ sha: string } | { sha: null }> {
+    return this.enqueue(async () => {
+      this.assertNotBusy();
+      await this.writeChanges(files);
+      const sha = await this.commitPaths(author, message, files.map((file) => file.path.normalize("NFC")));
+      return sha === null ? { sha: null } : { sha };
+    });
+  }
+
+  flushUserChanges(): Promise<{ sha: string | null }> {
+    return this.enqueue(() => this.flushInner());
+  }
+
+  async history(path: string, limit = 50): Promise<CommitInfo[]> {
+    const note = normalizeNotePath(path);
+    const output = await this.git.raw([
+      LITERAL,
+      "log",
+      "-n",
+      String(Math.max(1, Math.floor(limit))),
+      `--format=%H${FIELD}%an${FIELD}%ae${FIELD}%at${FIELD}%B${RECORD}`,
+      "--",
+      note,
+      metaDirOf(note),
+    ]);
+    return output
+      .split(RECORD)
+      .map((record) => record.replace(/^\n/, ""))
+      .filter((record) => record.trim() !== "")
+      .map((record) => {
+        const [sha = "", name = "", email = "", at = "0", ...rest] = record.split(FIELD);
+        const isAi = email === AI_EMAIL;
+        return {
+          sha,
+          author: { name, email },
+          isAi,
+          message: rest.join(FIELD).trim(),
+          at: new Date(Number(at) * 1000).toISOString(),
+          revertible: isAi,
+        };
+      });
+  }
+
+  private async assertCommit(sha: string): Promise<void> {
+    if (!SHA_PATTERN.test(sha)) throw new RepoError("not_found", `commit inexistente: ${sha}`);
+    try {
+      await this.git.raw(["cat-file", "-e", `${sha}^{commit}`]);
+    } catch {
+      throw new RepoError("not_found", `commit inexistente: ${sha}`);
+    }
+  }
+
+  async diff(sha: string, path: string): Promise<{ sha: string; patch: string; files: string[] }> {
+    const note = normalizeNotePath(path);
+    await this.assertCommit(sha);
+    const scope = ["--", note, metaDirOf(note)];
+    const patch = await this.git.raw([LITERAL, "show", "--format=", "--patch", sha, ...scope]);
+    const files = lines(await this.git.raw([...PLAIN, LITERAL, "show", "--format=", "--name-only", sha, ...scope]));
+    return { sha, patch, files };
+  }
+
+  private async resetHard(): Promise<void> {
+    await this.git.raw(["revert", "--abort"]).catch(() => undefined);
+    await this.git.raw(["reset", "--hard", "HEAD"]);
+    for (const leftover of ["REVERT_HEAD", "sequencer"]) {
+      await rm(join(this.dir, ".git", leftover), { recursive: true, force: true });
+    }
+  }
+
+  revert(sha: string, path: string, beforeCommit?: (paths: string[]) => Promise<FileChange[]>): Promise<{ sha: string }> {
+    const note = normalizeNotePath(path);
+    return this.enqueue(async () => {
+      this.assertNotBusy();
+      await this.assertCommit(sha);
+      const [email = "", subject = ""] = (await this.git.raw(["show", "-s", `--format=%ae${FIELD}%s`, sha]))
+        .trim()
+        .split(FIELD);
+      const touched = lines(await this.git.raw([...PLAIN, "show", "--format=", "--name-only", sha]));
+      if (email !== AI_EMAIL || !touched.some((file) => inNoteScope(file, note))) {
+        throw new RepoError("not_found", `no hay un commit de IA ${sha} que toque ${note}`);
+      }
+
+      await this.flushInner();
+
+      try {
+        await this.git.raw(["revert", "--no-commit", sha]);
+      } catch {
+        const patch = await this.git.raw(["show", "--format=", "--patch", sha]);
+        await this.resetHard();
+        throw new RepoError("revert_conflict", `el revert de ${sha} entra en conflicto con cambios posteriores`, patch);
+      }
+
+      try {
+        const staged = lines(await this.git.raw([...PLAIN, "diff", "--cached", "--name-only"]));
+        if (staged.length === 0) {
+          throw new RepoError("revert_conflict", `el revert de ${sha} no cambia nada`, "");
+        }
+        await this.writeChanges((await beforeCommit?.(staged)) ?? []);
+        await this.git.raw(["add", "-A"]);
+        await this.git.raw(["commit", "--no-verify", "--no-gpg-sign", "-m", `revert: ${subject}`]);
+      } catch (error) {
+        await this.resetHard();
+        throw error;
+      }
+      return { sha: await this.head() };
+    });
+  }
+
+  async withLock<T>(fn: () => Promise<T>): Promise<T> {
+    if (this.turnHeld) throw new RepoError("turn_in_progress", "ya hay un turno en curso");
+    this.turnHeld = true;
+    try {
+      return await fn();
+    } finally {
+      this.turnHeld = false;
+    }
+  }
+
+  async close(): Promise<void> {
+    const pending = this.timer !== undefined;
+    this.clearTimer();
+    this.closed = true;
+    if (pending) await this.flushUserChanges();
+    await this.tail;
+  }
+}
+
+function defaultConfig(user: Person): AppConfig {
+  return {
+    version: 1,
+    user,
+    defaultModel: { provider: "ollama", model: "qwen3" },
+    providers: [{ id: "ollama", kind: "ollama", baseURL: "http://127.0.0.1:11434/v1" }],
+    autosaveCommitSeconds: 30,
+    maxAgentSteps: 8,
+  };
+}
+
+export async function openNotesRepo(opts: Options): Promise<NotesRepo> {
+  const dir = resolve(opts.dir);
+  await mkdir(dir, { recursive: true });
+  const repo = new Repo(opts, dir);
+  const git = simpleGit({
+    baseDir: dir,
+    config: [`user.name=${opts.user.name}`, `user.email=${opts.user.email}`],
+  });
+
+  if (!existsSync(join(dir, ".git"))) await git.raw(["init", "--initial-branch=main"]);
+
+  const configPath = ".notes-app/config.json";
+  const configCreated = !existsSync(join(dir, configPath));
+  if (configCreated) {
+    await mkdir(join(dir, ".notes-app"), { recursive: true });
+    await writeFile(join(dir, configPath), `${JSON.stringify(defaultConfig(opts.user), null, 2)}\n`, "utf8");
+  }
+
+  const hasHead = await git.raw(["rev-parse", "--verify", "HEAD"]).then(
+    () => true,
+    () => false,
+  );
+  if (!hasHead) {
+    await git.raw(["add", "-A"]);
+    await git.raw(["commit", "--no-verify", "--no-gpg-sign", "--allow-empty", "-m", "docs: inicializa el vault"]);
+  } else if (configCreated) {
+    await repo.commitFiles([{ path: configPath, content: await readFile(join(dir, configPath), "utf8") }], opts.user, "docs: crea config");
+  }
+  return repo;
+}

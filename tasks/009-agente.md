@@ -1,6 +1,6 @@
 # 009 — Agente: herramientas, prompts y turno
 
-**Estado:** aprobado
+**Estado:** integrado (6f1546f)
 **Modelo asignado:** opus (transversal y núcleo: une anclaje, edición, repo, comentarios, dibujos y proveedores)
 **Historial:** —
 

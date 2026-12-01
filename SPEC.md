@@ -532,6 +532,12 @@ En modo comentar, el paso 5 nunca incluye el `.md` (la barrera de 7.3 lo garanti
 - Conflicto → `git revert --abort`, 409 con el patch del commit original (S13).
 - Después de revertir, reanclar y, si algo cambió en `.meta/`, incluirlo en el mismo commit (`git revert --no-commit` + reanclaje + commit).
 
+### 9.5b Detalles de implementación
+
+- La escritura atómica usa un temporal en `.git/maca-tmp/` y `rename`.
+- `history` de una nota incluye los commits que tocan la nota o su carpeta `.meta/`; no sigue renombrados.
+- Toda escritura y operación git pasa por una cola interna; el mutex de turno (`withLock`) es aparte y lo toman los turnos de IA, renombrar y borrar.
+
 ### 9.6 Casos borde
 
 | Caso | Comportamiento |

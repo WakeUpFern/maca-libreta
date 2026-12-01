@@ -1,6 +1,6 @@
 # 005 — Repo de notas: disco, git, mutex y autosave
 
-**Estado:** pendiente
+**Estado:** aprobado
 **Modelo asignado:** sonnet (varias piezas conectadas: fs, git, temporizador, mutex)
 **Historial:** —
 
@@ -78,3 +78,8 @@ Pruebas en `tests/core/notes-repo.test.ts` con repos temporales reales (sin mock
 
 - No leas ni modifiques `comments.json`/`drawings.json` (ticket 006); solo expón el hook `beforeUserCommit`.
 - Nada de agente ni API.
+
+## Reporte y revisión
+
+- worker-sonnet: PASS, rama `task/005-repo-de-notas` @ f42f15d; 30 pruebas nuevas, 193 en total.
+- Líder: aprobado. `reset --hard` solo ocurre tras un revert fallido, con el árbol ya vaciado por el flush previo. Pendiente para 010: validar `config.json` con Zod al leerlo (aquí se crea sin validar).

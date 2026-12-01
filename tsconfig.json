@@ -26,8 +26,7 @@
       ]
     },
     "allowJs": true,
-    "esModuleInterop": true,
-    "incremental": true
+    "esModuleInterop": true
   },
   "include": [
     "next-env.d.ts",

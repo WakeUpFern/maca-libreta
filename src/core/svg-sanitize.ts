@@ -35,6 +35,15 @@ const ATTRIBUTES = new Set([
   "font-size",
   "text-anchor",
 ]);
+const INHERITABLE = [
+  "stroke",
+  "stroke-width",
+  "stroke-linecap",
+  "stroke-linejoin",
+  "fill",
+  "font-size",
+  "text-anchor",
+] as const;
 const INK = /^(currentColor|var\(--maca-ink(-\d+)?\))$/;
 
 function isElement(node: ChildNode): node is Element {
@@ -64,10 +73,20 @@ function cleanFill(element: Element, value: string): string {
   return element.nodeName === "text" ? "currentColor" : "none";
 }
 
-function cleanElement(element: Element): void {
+function cleanElement(element: Element, inherited: ReadonlyMap<string, string> = new Map()): void {
+  const own = new Map(inherited);
+  for (const name of INHERITABLE) {
+    const value = element.getAttribute(name);
+    if (value !== null) own.set(name, value);
+  }
+  if (DRAWABLES.has(element.nodeName)) {
+    for (const [name, value] of own) {
+      if (!element.hasAttribute(name)) element.setAttribute(name, value);
+    }
+  }
   for (const child of [...element.childNodes]) {
     if (isElement(child)) {
-      if (ELEMENTS.has(child.nodeName)) cleanElement(child);
+      if (ELEMENTS.has(child.nodeName)) cleanElement(child, own);
       else child.remove();
     } else if (child.nodeType !== TEXT_NODE) {
       child.remove();
@@ -128,4 +147,10 @@ export function drawableElements(sanitizedSvg: string): string[] {
   const sanitized = sanitizeDocument(sanitizedSvg);
   if (typeof sanitized === "string") return [];
   return sanitized.drawables.map((element) => element.outerHTML);
+}
+
+/** Árbol del SVG ya sanitizado, para analizar su geometría. null si no es un SVG con trazos. */
+export function parseSanitizedSvg(sanitizedSvg: string): { root: Element; height: number; drawables: Element[] } | null {
+  const sanitized = sanitizeDocument(sanitizedSvg);
+  return typeof sanitized === "string" ? null : sanitized;
 }

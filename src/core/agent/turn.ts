@@ -121,6 +121,7 @@ async function loadState(repo: NotesRepo, path: string, turnId: string, author: 
     comments: parseCommentsFile(commentsJson, files.comments).comments,
     drawings: parseDrawingsFile(drawingsJson, files.drawings).drawings,
     sanitizedSvgs: new Map(),
+    layoutRejections: 0,
     tally: { edits: 0, comments: 0, replies: 0, drawings: 0 },
   };
   return { state, settings, hash, files, original: { content, commentsJson, drawingsJson } };

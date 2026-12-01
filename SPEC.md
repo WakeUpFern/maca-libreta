@@ -638,7 +638,12 @@ Se aplica **antes** de guardar y otra vez **antes** de servir (defensa en profun
    - `stroke` debe ser `currentColor` o `var(--maca-ink[-N])`; otro valor se cambia a `currentColor`.
    - `fill` solo `none`, salvo en `text`, donde se permite `currentColor` o `var(--maca-ink[-N])`.
    - El `svg` raíz recibe `viewBox="0 0 640 H"` con `H` entre 1 y 960 (se recorta si excede) y pierde `width`/`height`.
+   - Los atributos heredables (`stroke`, `stroke-width`, `stroke-linecap`, `stroke-linejoin`, `fill`, `font-size`, `text-anchor`) de `svg` y `g` se copian a cada elemento dibujable que no los trae (gana el ancestro más cercano), antes de las reglas de color. Así el SVG guardado y cada `drawing.element` se ven igual aunque el cliente solo inserte los elementos (ticket 025).
 3. Si no queda ningún elemento dibujable, error `empty_drawing`.
+
+### 11.1b Revisión de composición (`src/core/svg-layout.ts`, ticket 025)
+
+Tras sanitizar, la herramienta `draw` corre `checkLayout(svg)`, que estima la caja de cada texto (ancho `0.58 × font-size × letras`) y reporta `text_overlap`, `out_of_bounds` (más de 2 px fuera de `640 × H`), `text_over_stroke` (una línea o un círculo cruza un texto) y `too_sparse` (menos de 4 elementos). Si hay problemas, `draw` falla con el código `layout_issues` y el texto de `layoutFeedback`, sin guardar nada, hasta 2 veces por turno (`TurnState.layoutRejections`); al tercer intento acepta el dibujo. `systemPrompt` agrega `DRAWING_GUIDE` (reglas de espacio y dos ejemplos) en los modos `comment` y `write`.
 
 ### 11.2 Guardado y animación
 

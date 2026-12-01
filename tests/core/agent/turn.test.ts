@@ -179,7 +179,7 @@ describe("runTurn en modo comentar", () => {
 
   it("AC8: draw guarda el svg y su entrada, con drawing.element en orden", async () => {
     const svg =
-      '<svg viewBox="0 0 640 200"><path d="M0 0 L10 10" stroke="currentColor" fill="none"/><line x1="0" y1="0" x2="5" y2="5" stroke="currentColor"/><circle cx="3" cy="3" r="2" stroke="currentColor" fill="none"/></svg>';
+      '<svg viewBox="0 0 640 200"><path d="M0 0 L10 10" stroke="currentColor" fill="none"/><line x1="0" y1="0" x2="5" y2="5" stroke="currentColor"/><circle cx="3" cy="3" r="2" stroke="currentColor" fill="none"/><path d="M20 20 L30 30" stroke="currentColor" fill="none"/></svg>';
     const selection = { text: "La casa es grande.", range: { from: TEXT.indexOf("La casa"), to: TEXT.indexOf("La casa") + 18 } };
     const model = scripted([[{ tool: "draw", input: { quote: "La casa es grande.", title: "Casa", svg } }]]);
 
@@ -192,11 +192,12 @@ describe("runTurn en modo comentar", () => {
       "drawing.element",
       "drawing.element",
       "drawing.element",
+      "drawing.element",
       "drawing.end",
     ]);
     const elements = ofType(events, "drawing.element");
-    expect(elements.map((e) => e.index)).toEqual([0, 1, 2]);
-    expect(elements.map((e) => e.element.match(/^<(\w+)/)?.[1])).toEqual(["path", "line", "circle"]);
+    expect(elements.map((e) => e.index)).toEqual([0, 1, 2, 3]);
+    expect(elements.map((e) => e.element.match(/^<(\w+)/)?.[1])).toEqual(["path", "line", "circle", "path"]);
 
     const index = DrawingsFile.parse(JSON.parse(await onDisk(`${META}/drawings.json`)));
     expect(index.drawings).toHaveLength(1);
@@ -211,7 +212,7 @@ describe("runTurn en modo comentar", () => {
 
   it("AC9: draw con <script> y onload guarda y emite el svg sin ellos", async () => {
     const svg =
-      '<svg viewBox="0 0 640 100" onload="alert(1)"><script>alert(2)</script><path d="M0 0 L5 5" stroke="currentColor" onload="alert(3)"/></svg>';
+      '<svg viewBox="0 0 640 100" onload="alert(1)"><script>alert(2)</script><path d="M0 0 L5 5" stroke="currentColor" onload="alert(3)"/><path d="M10 0 L15 5" stroke="currentColor"/><path d="M20 0 L25 5" stroke="currentColor"/><path d="M30 0 L35 5" stroke="currentColor"/></svg>';
     const model = scripted([[{ tool: "draw", input: { quote: "El perro come pan.", title: "Perro", svg } }]]);
 
     const { result, events } = await turn(
@@ -226,6 +227,49 @@ describe("runTurn en modo comentar", () => {
     expect(saved).not.toMatch(/script|onload|alert/i);
     const streamed = JSON.stringify(events);
     expect(streamed).not.toMatch(/script|onload|alert/i);
+  });
+
+  describe("revisión de composición de draw", () => {
+    const CROWDED =
+      '<svg viewBox="0 0 640 200"><text x="100" y="40">Entrenar</text><text x="120" y="40">Predecir</text><path d="M24 80 L100 80" stroke="currentColor"/><path d="M24 120 L100 120" stroke="currentColor"/></svg>';
+    const CLEAN =
+      '<svg viewBox="0 0 640 200"><text x="100" y="40">Entrenar</text><text x="300" y="40">Predecir</text><path d="M24 80 L100 80" stroke="currentColor"/><path d="M24 120 L100 120" stroke="currentColor"/></svg>';
+    const quote = "La casa es grande.";
+    const selection = { text: quote, range: { from: TEXT.indexOf("La casa"), to: TEXT.indexOf("La casa") + 18 } };
+    const drawCall = (svg: string): Call => ({ tool: "draw", input: { quote, title: "Casa", svg } });
+
+    it("el primer draw con problemas falla con layout_issues sin guardar nada; el corregido se guarda", async () => {
+      const model = scripted([[drawCall(CROWDED)], [drawCall(CLEAN)]]);
+
+      const { result, events } = await turn({ action: "draw", path: NOTE, selection }, model);
+
+      const results = ofType(events, "tool.result");
+      expect(results.map((r) => r.ok)).toEqual([false, true]);
+      expect(results[0]?.error).toContain("layout_issues");
+      expect(results[0]?.error).toContain('"Entrenar" y "Predecir" se enciman');
+      expect(events.filter((e) => e.type.startsWith("drawing.")).map((e) => e.type)).toEqual([
+        "drawing.start",
+        "drawing.element",
+        "drawing.element",
+        "drawing.element",
+        "drawing.element",
+        "drawing.end",
+      ]);
+      expect(result.status).toBe("ok");
+      const { drawings } = DrawingsFile.parse(JSON.parse(await onDisk(`${META}/drawings.json`)));
+      expect(drawings).toHaveLength(1);
+      expect(await onDisk(`${META}/${drawings[0]?.file}`)).toContain('x="300"');
+    });
+
+    it("al tercer draw con problemas se acepta tal cual", async () => {
+      const model = scripted([[drawCall(CROWDED)], [drawCall(CROWDED)], [drawCall(CROWDED)]]);
+
+      const { events } = await turn({ action: "draw", path: NOTE, selection }, model);
+
+      expect(ofType(events, "tool.result").map((r) => r.ok)).toEqual([false, false, true]);
+      const { drawings } = DrawingsFile.parse(JSON.parse(await onDisk(`${META}/drawings.json`)));
+      expect(drawings).toHaveLength(1);
+    });
   });
 
   it("abortar a mitad -> aborted, sin escribir nada", async () => {

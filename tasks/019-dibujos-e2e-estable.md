@@ -1,6 +1,6 @@
 # 019 — e2e de dibujos estable
 
-**Estado:** pendiente
+**Estado:** aprobado
 **Modelo asignado:** haiku
 **Historial:** —
 
@@ -23,3 +23,8 @@ Que `tests/e2e/dibujos.spec.ts` (AC8, «stroke-dashoffset») no falle de forma i
 ## Fuera de alcance
 
 - `tests/e2e/comentarios.spec.ts` y componentes de comentarios (ticket 018 en paralelo).
+
+## Reporte y revisión
+
+- worker-haiku: rama `task/019-dibujos-e2e-estable` @ 0cc4fe9 (sin reporte formal). Causa: tras recargar, la animación vuelve a correr y la prueba leía `stroke-dashoffset` a mitad; ahora espera con `toHaveCSS(..., "0px")`, que reintenta hasta el estado estable.
+- Líder: aprobado.

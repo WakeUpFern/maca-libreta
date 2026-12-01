@@ -1,6 +1,6 @@
 # 023 — Interfaz: barra de formato y Markdown más legible
 
-**Estado:** pendiente (depende de 022)
+**Estado:** aprobado
 **Modelo asignado:** sonnet (integra CodeMirror, React, CSS y una dependencia de sanitizado)
 **Historial:** —
 
@@ -49,3 +49,8 @@ Que escribir una nota se sienta como un editor de texto: una barra de formato co
 - Modo WYSIWYG o esconder las marcas de Markdown.
 - Barra lateral, «Ajustes», `Trabajando.tsx` y la sección `/* Ajustes de la app */` (ticket 021).
 - Núcleo y servidor.
+
+## Reporte y revisión
+
+- worker-sonnet: PASS, rama `task/023-ui-barra-formato` @ 1d069e7; 349 pruebas, build, e2e 26 passed / 2 skipped. Dependencias: remark-gfm 4.0.1, rehype-raw 7.0.0, rehype-sanitize 6.0.0. Quitó `img` del esquema de sanitizado; `.hoja` pasó a `overflow: clip` para la barra sticky.
+- Líder: diff revisado (sanitizado y dependencias). Aprobado. SPEC §13 anota que `img` queda fuera de la vista previa. Pendiente sin prueba automática: atajos `Mod-Shift-.` y `Mod-Alt-N`, y Mac.

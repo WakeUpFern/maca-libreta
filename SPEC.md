@@ -727,7 +727,7 @@ export function generationSettings(provider: ProviderConfig, params: GenerationP
 - Los mensajes de error de proveedores se registran sin headers ni cuerpo de la petición.
 - El servidor escucha solo en `127.0.0.1` por defecto; en Docker escucha en `0.0.0.0` dentro del contenedor, pero `docker-compose.yml` publica el puerto solo en `127.0.0.1:3000`. Exponerlo a la red es fuera del MVP (no hay autenticación).
 - SVG sanitizado al guardar y al servir (sección 11).
-- El markdown de la vista previa se renderiza sin HTML crudo, con una sola excepción: `<u>…</u>` (subrayado, ticket 023). El HTML se parsea con `rehype-raw` y pasa por `rehype-sanitize` con una lista blanca que solo agrega `u` a los elementos del markdown; ningún atributo de HTML crudo sobrevive.
+- El markdown de la vista previa se renderiza sin HTML crudo, con una sola excepción: `<u>…</u>` (subrayado, ticket 023). El HTML se parsea con `rehype-raw` y pasa por `rehype-sanitize` con una lista blanca que solo agrega `u` a los elementos del markdown; ningún atributo de HTML crudo sobrevive. `img` se quita del esquema (ni HTML ni `![](url)`): una imagen externa haría una petición de red al abrir la nota.
 - Rutas validadas contra traversal (`..`, rutas absolutas, symlinks que salgan del repo: se resuelve `realpath` y se exige que quede dentro de `MACA_VAULT_DIR`).
 
 ## 14. Plan de pruebas

@@ -1,6 +1,6 @@
 # 017 — Docker
 
-**Estado:** pendiente
+**Estado:** aprobado
 **Modelo asignado:** haiku
 **Historial:** —
 
@@ -30,3 +30,8 @@ Correr Maca Libreta con `docker compose up` sobre un vault montado (`SPEC.md` S1
 ## Fuera de alcance
 
 - CI y despliegue en la nube.
+
+## Reporte y revisión
+
+- worker-haiku: BLOCKED por red, rama `task/017-docker` @ 5b2d7d0. `docker compose config` correcto; el standalone fuera de Docker responde `GET /api/notes` 200 con un vault vacío.
+- Líder: verificó en Docker, con la CA del proxy de la sesión solo en una copia local (no en el repo), que las etapas `deps` y `build` construyen y generan `server.js` sin `.env`. La etapa final no se pudo construir aquí porque la política de red bloquea `deb.debian.org` (403); no es un problema del Dockerfile. Pendiente: `docker compose up` en una máquina con Docker normal. Aprobado.

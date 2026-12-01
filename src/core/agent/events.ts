@@ -1,0 +1,40 @@
+import { z } from "zod";
+import { Anchor, Comment, ModelRef, Range, ThreadMessage, type TurnRequest, Usage } from "../schemas";
+
+export const TurnAction = z.enum(["review", "explain", "challenge", "deepen", "draw", "ask", "chat", "reply", "apply"]);
+export type TurnAction = z.infer<typeof TurnAction>;
+
+/** Juego de herramientas del turno (§7.3): el modo de la nota o "apply". */
+export const ToolMode = z.enum(["comment", "write", "apply"]);
+export type ToolMode = z.infer<typeof ToolMode>;
+
+export const TurnStatus = z.enum(["ok", "noop", "error", "aborted"]);
+export type TurnStatus = z.infer<typeof TurnStatus>;
+
+function event<T extends string, S extends z.ZodRawShape>(type: T, shape: S) {
+  return z.object({ type: z.literal(type), turnId: z.string().min(1), ...shape });
+}
+
+/** Eventos de streaming de un turno (§6). El cliente los valida con este esquema. */
+export const TurnEventSchema = z.discriminatedUnion("type", [
+  event("turn.start", { action: TurnAction, model: ModelRef, mode: ToolMode }),
+  event("text.delta", { text: z.string() }),
+  event("tool.call", { callId: z.string(), name: z.string(), input: z.unknown() }),
+  event("tool.result", { callId: z.string(), name: z.string(), ok: z.boolean(), error: z.string().optional() }),
+  event("comment.created", { comment: Comment.extend({ range: Range.nullable() }) }),
+  event("comment.replied", { commentId: z.string(), message: ThreadMessage }),
+  event("drawing.start", { drawingId: z.string(), anchor: Anchor, range: Range, title: z.string() }),
+  event("drawing.element", { drawingId: z.string(), index: z.number().int().min(0), element: z.string() }),
+  event("drawing.end", { drawingId: z.string() }),
+  event("note.preview", { content: z.string() }),
+  event("usage", Usage.shape),
+  event("commit", { sha: z.string(), message: z.string() }),
+  event("turn.end", { status: TurnStatus }),
+  event("error", { code: z.string(), message: z.string() }),
+]);
+export type TurnEvent = z.infer<typeof TurnEventSchema>;
+
+export type TurnInput =
+  | TurnRequest
+  | { action: "reply"; path: string; commentId: string }
+  | { action: "apply"; path: string; commentId: string };

@@ -1,0 +1,343 @@
+import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { promisify } from "node:util";
+import { MockLanguageModelV4, convertArrayToReadableStream } from "ai/test";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { buildTools } from "../../../src/core/agent/tools";
+import { type TurnEvent, TurnEventSchema, type TurnInput, runTurn } from "../../../src/core/agent/turn";
+import { createAnchor } from "../../../src/core/anchoring";
+import { newCommentId, serializeCommentsFile } from "../../../src/core/comments-store";
+import { AI_EMAIL, type NotesRepo, openNotesRepo, sha256 } from "../../../src/core/notes-repo";
+import { AppConfig, CommentsFile, DrawingsFile, type ModelRef } from "../../../src/core/schemas";
+
+const run = promisify(execFile);
+const USER = { name: "Fer", email: "fer@example.com" };
+const MODEL_REF: ModelRef = { provider: "mock", model: "m" };
+const CONFIG = AppConfig.parse({
+  version: 1,
+  user: USER,
+  defaultModel: MODEL_REF,
+  providers: [{ id: "mock", kind: "ollama" }],
+});
+const NOTE = "ideas/n.md";
+const META = `${NOTE}.meta`;
+const TEXT = "# Gatos\n\nEl gato negro duerme aquí.\nLa casa es grande.\nEl perro come pan.\n";
+
+type Call = { tool: string; input: Record<string, unknown> } | { text: string };
+type StreamPart = Awaited<ReturnType<MockLanguageModelV4["doStream"]>>["stream"] extends ReadableStream<infer P> ? P : never;
+
+const USAGE = {
+  inputTokens: { total: 5, noCache: 5, cacheRead: undefined, cacheWrite: undefined },
+  outputTokens: { total: 7, text: 7, reasoning: undefined },
+};
+
+/** Modelo simulado: cada llamada del SDK consume un paso del guion; al acabarse, responde texto y para. */
+function scripted(steps: Call[][], onStep?: (index: number) => void | Promise<void>): MockLanguageModelV4 {
+  let index = 0;
+  return new MockLanguageModelV4({
+    doStream: async () => {
+      const current = index++;
+      await onStep?.(current);
+      const calls = steps[current] ?? [{ text: "listo" }];
+      const chunks = calls.flatMap((call, i): StreamPart[] =>
+        "text" in call
+          ? [
+              { type: "text-start", id: `t${i}` },
+              { type: "text-delta", id: `t${i}`, delta: call.text },
+              { type: "text-end", id: `t${i}` },
+            ]
+          : [{ type: "tool-call", toolCallId: `call-${current}-${i}`, toolName: call.tool, input: JSON.stringify(call.input) }],
+      );
+      const usesTools = calls.some((call) => "tool" in call);
+      return {
+        stream: convertArrayToReadableStream<StreamPart>([
+          ...chunks,
+          { type: "finish", finishReason: { unified: usesTools ? "tool-calls" : "stop", raw: undefined }, usage: USAGE },
+        ]),
+      };
+    },
+  });
+}
+
+let dir: string;
+let repo: NotesRepo;
+
+async function git(...args: string[]): Promise<string> {
+  return (await run("git", args, { cwd: dir })).stdout;
+}
+
+async function head(): Promise<string> {
+  return (await git("rev-parse", "HEAD")).trim();
+}
+
+async function onDisk(rel: string): Promise<string> {
+  return readFile(join(dir, rel), "utf8");
+}
+
+async function setMode(mode: "comment" | "write"): Promise<void> {
+  await repo.commitFiles([{ path: `${META}/settings.json`, content: JSON.stringify({ version: 1, mode }) }], USER, "docs: settings");
+}
+
+async function turn(
+  input: TurnInput,
+  model: MockLanguageModelV4,
+  extra: { signal?: AbortSignal; onEvent?: (e: TurnEvent) => void; buildTools?: typeof buildTools } = {},
+) {
+  const events: TurnEvent[] = [];
+  const result = await runTurn({
+    repo,
+    input,
+    model,
+    modelRef: MODEL_REF,
+    config: CONFIG,
+    signal: extra.signal,
+    buildTools: extra.buildTools,
+    emit: (event) => {
+      events.push(TurnEventSchema.parse(event));
+      extra.onEvent?.(event);
+    },
+  });
+  return { result, events };
+}
+
+function ofType<T extends TurnEvent["type"]>(events: TurnEvent[], type: T): Extract<TurnEvent, { type: T }>[] {
+  return events.filter((event): event is Extract<TurnEvent, { type: T }> => event.type === type);
+}
+
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), "maca-turn-"));
+  repo = await openNotesRepo({ dir, user: USER, autosaveCommitSeconds: 3600 });
+  await repo.createNote(NOTE, TEXT);
+});
+
+afterEach(async () => {
+  await repo.close().catch(() => undefined);
+  await rm(dir, { recursive: true, force: true });
+});
+
+describe("runTurn en modo comentar", () => {
+  it("AC2 (invariante, no se borra): review con 2 comentarios y un replace inexistente no toca el .md", async () => {
+    const before = sha256(await onDisk(NOTE));
+    const headBefore = await head();
+    const model = scripted([
+      [
+        { tool: "comment", input: { quote: "El gato negro", kind: "question", body: "¿Por qué negro?" } },
+        { tool: "comment", input: { quote: "La casa es grande", kind: "challenge", body: "¿Grande comparada con qué?" } },
+      ],
+      [{ tool: "replace", input: { old_text: "El perro", new_text: "El lobo" } }],
+    ]);
+
+    const { result, events } = await turn({ action: "review", path: NOTE }, model);
+
+    const offered = (model.doStreamCalls[0]?.tools ?? []).map((t) => t.name).sort();
+    expect(offered).toEqual(["comment", "draw", "read_note", "reply_comment"]);
+    const replaceResult = ofType(events, "tool.result").find((e) => e.name === "replace");
+    expect(replaceResult?.ok).toBe(false);
+    expect(replaceResult?.error).toMatch(/NoSuchTool|unavailable tool/);
+
+    expect(result.status).toBe("ok");
+    expect(sha256(await onDisk(NOTE))).toBe(before);
+    expect((await git("rev-list", "--count", `${headBefore}..HEAD`)).trim()).toBe("1");
+    expect((await git("log", "-1", "--format=%s")).trim()).toBe("ai(comment): 2 comentarios");
+    const touched = (await git("show", "--name-only", "--format=", "HEAD")).trim().split("\n");
+    expect(touched).toEqual([`${META}/comments.json`]);
+    expect(await git("status", "--porcelain")).toBe("");
+
+    const saved = CommentsFile.parse(JSON.parse(await onDisk(`${META}/comments.json`)));
+    expect(saved.comments.map((c) => [c.anchor.exact, c.kind, c.author])).toEqual([
+      ["El gato negro", "question", "mock/m"],
+      ["La casa es grande", "challenge", "mock/m"],
+    ]);
+    expect(events.at(-1)).toMatchObject({ type: "turn.end", status: "ok" });
+  });
+
+  it("AC2b: herramientas de edición forzadas en modo comentar -> invariant_violation, sin commit", async () => {
+    const headBefore = await head();
+    const model = scripted([[{ tool: "replace", input: { old_text: "El perro", new_text: "El lobo" } }]]);
+
+    const { result, events } = await turn({ action: "review", path: NOTE }, model, {
+      buildTools: (_mode, state, emit) => buildTools("write", state, emit),
+    });
+
+    expect(result).toEqual({ status: "error", sha: null });
+    expect(ofType(events, "error")).toEqual([expect.objectContaining({ code: "invariant_violation" })]);
+    expect(await head()).toBe(headBefore);
+    expect(await onDisk(NOTE)).toBe(TEXT);
+    expect(await git("status", "--porcelain")).toBe("");
+  });
+
+  it("chat en modo comentar -> mode_mismatch sin llamar al modelo", async () => {
+    const model = scripted([]);
+    const { result, events } = await turn({ action: "chat", path: NOTE, message: "hola" }, model);
+    expect(result.status).toBe("error");
+    expect(ofType(events, "error")[0]?.code).toBe("mode_mismatch");
+    expect(model.doStreamCalls).toHaveLength(0);
+  });
+
+  it("AC8: draw guarda el svg y su entrada, con drawing.element en orden", async () => {
+    const svg =
+      '<svg viewBox="0 0 640 200"><path d="M0 0 L10 10" stroke="currentColor" fill="none"/><line x1="0" y1="0" x2="5" y2="5" stroke="currentColor"/><circle cx="3" cy="3" r="2" stroke="currentColor" fill="none"/></svg>';
+    const selection = { text: "La casa es grande.", range: { from: TEXT.indexOf("La casa"), to: TEXT.indexOf("La casa") + 18 } };
+    const model = scripted([[{ tool: "draw", input: { quote: "La casa es grande.", title: "Casa", svg } }]]);
+
+    const { result, events } = await turn({ action: "draw", path: NOTE, selection }, model);
+
+    expect(result.status).toBe("ok");
+    const drawingEvents = events.filter((e) => e.type.startsWith("drawing."));
+    expect(drawingEvents.map((e) => e.type)).toEqual([
+      "drawing.start",
+      "drawing.element",
+      "drawing.element",
+      "drawing.element",
+      "drawing.end",
+    ]);
+    const elements = ofType(events, "drawing.element");
+    expect(elements.map((e) => e.index)).toEqual([0, 1, 2]);
+    expect(elements.map((e) => e.element.match(/^<(\w+)/)?.[1])).toEqual(["path", "line", "circle"]);
+
+    const index = DrawingsFile.parse(JSON.parse(await onDisk(`${META}/drawings.json`)));
+    expect(index.drawings).toHaveLength(1);
+    const [drawing] = index.drawings;
+    expect(drawing?.file).toBe(`drawings/${drawing?.id}.svg`);
+    expect(drawing?.anchor.exact).toBe("La casa es grande.");
+    expect(elements.every((e) => e.drawingId === drawing?.id)).toBe(true);
+    expect(await onDisk(`${META}/${drawing?.file}`)).toContain("<circle");
+    expect(await onDisk(NOTE)).toBe(TEXT);
+    expect((await git("log", "-1", "--format=%s")).trim()).toBe("ai(comment): 1 dibujo");
+  });
+
+  it("AC9: draw con <script> y onload guarda y emite el svg sin ellos", async () => {
+    const svg =
+      '<svg viewBox="0 0 640 100" onload="alert(1)"><script>alert(2)</script><path d="M0 0 L5 5" stroke="currentColor" onload="alert(3)"/></svg>';
+    const model = scripted([[{ tool: "draw", input: { quote: "El perro come pan.", title: "Perro", svg } }]]);
+
+    const { result, events } = await turn(
+      { action: "draw", path: NOTE, selection: { text: "El perro come pan.", range: { from: TEXT.indexOf("El perro"), to: TEXT.indexOf("El perro") + 18 } } },
+      model,
+    );
+
+    expect(result.status).toBe("ok");
+    const [drawing] = DrawingsFile.parse(JSON.parse(await onDisk(`${META}/drawings.json`))).drawings;
+    const saved = await onDisk(`${META}/${drawing?.file}`);
+    expect(saved).toContain("<path");
+    expect(saved).not.toMatch(/script|onload|alert/i);
+    const streamed = JSON.stringify(events);
+    expect(streamed).not.toMatch(/script|onload|alert/i);
+  });
+
+  it("abortar a mitad -> aborted, sin escribir nada", async () => {
+    const headBefore = await head();
+    const controller = new AbortController();
+    const model = scripted([
+      [{ tool: "comment", input: { quote: "El gato negro", kind: "question", body: "¿Por qué?" } }],
+      [{ tool: "comment", input: { quote: "La casa", kind: "question", body: "¿Cuál?" } }],
+    ]);
+
+    const { result, events } = await turn({ action: "review", path: NOTE }, model, {
+      signal: controller.signal,
+      onEvent: (event) => {
+        if (event.type === "comment.created") controller.abort();
+      },
+    });
+
+    expect(result).toEqual({ status: "aborted", sha: null });
+    expect(events.at(-1)).toMatchObject({ type: "turn.end", status: "aborted" });
+    expect(await head()).toBe(headBefore);
+    expect(existsSync(join(dir, META))).toBe(false);
+    expect(await git("status", "--porcelain")).toBe("");
+  });
+});
+
+describe("runTurn en modo escribir", () => {
+  beforeEach(() => setMode("write"));
+
+  it("AC5: chat con un replace -> 1 commit de IA que solo toca esa línea", async () => {
+    const headBefore = await head();
+    const model = scripted([[{ tool: "replace", input: { old_text: "La casa es grande.", new_text: "La casa es enorme." } }]]);
+
+    const { result, events } = await turn({ action: "chat", path: NOTE, message: "Cambia grande por enorme" }, model);
+
+    expect(result.status).toBe("ok");
+    expect(result.sha).toBe(await head());
+    expect((await git("rev-list", "--count", `${headBefore}..HEAD`)).trim()).toBe("1");
+    expect((await git("log", "-1", "--format=%an|%ae|%cn|%ce")).trim()).toBe(`mock/m|${AI_EMAIL}|mock/m|${AI_EMAIL}`);
+    expect((await git("diff", "--numstat", "HEAD~1")).trim()).toBe(`1\t1\t${NOTE}`);
+    expect(await onDisk(NOTE)).toBe(TEXT.replace("La casa es grande.", "La casa es enorme."));
+    expect(await git("log", "-1", "--format=%B")).toBe(
+      `ai(edit): 1 edición\n\nAcción: chat\nNota: ${NOTE}\nModelo: mock/m\nPrompt: Cambia grande por enorme\n\n`,
+    );
+    expect(ofType(events, "note.preview").at(-1)?.content).toBe(await onDisk(NOTE));
+    expect(ofType(events, "commit")).toEqual([expect.objectContaining({ sha: result.sha })]);
+    expect(ofType(events, "usage")).toEqual([expect.objectContaining({ inputTokens: 10, outputTokens: 14, totalTokens: 24 })]);
+  });
+
+  it("AC7: el único replace falla por cita ambigua -> tool.result ok:false, noop, sin commit", async () => {
+    const headBefore = await head();
+    const model = scripted([[{ tool: "replace", input: { old_text: "El ", new_text: "Un " } }]]);
+
+    const { result, events } = await turn({ action: "chat", path: NOTE, message: "cambia" }, model);
+
+    const results = ofType(events, "tool.result");
+    expect(results).toEqual([expect.objectContaining({ name: "replace", ok: false })]);
+    expect(results[0]?.error).toMatch(/^quote_ambiguous: .*2 veces/);
+    expect(result).toEqual({ status: "noop", sha: null });
+    expect(events.at(-1)).toMatchObject({ type: "turn.end", status: "noop" });
+    expect(await head()).toBe(headBefore);
+    expect(await onDisk(NOTE)).toBe(TEXT);
+  });
+});
+
+describe("runTurn apply", () => {
+  it("en una nota en modo comentar edita el .md y responde en el hilo", async () => {
+    const quote = "El perro come pan.";
+    const from = TEXT.indexOf(quote);
+    const commentId = newCommentId();
+    const at = new Date().toISOString();
+    await repo.commitFiles(
+      [
+        {
+          path: `${META}/comments.json`,
+          content: serializeCommentsFile({
+            version: 1,
+            comments: [
+              {
+                id: commentId,
+                anchor: createAnchor(TEXT, { from, to: from + quote.length }),
+                author: "mock/m",
+                kind: "suggestion",
+                status: "open",
+                suggestion: "El perro come pan con queso.",
+                thread: [{ author: "mock/m", body: "Agrega el queso.", at }],
+                createdAt: at,
+              },
+            ],
+          }),
+        },
+      ],
+      USER,
+      "docs: comentario",
+    );
+    const model = scripted([
+      [{ tool: "insert_after", input: { anchor_text: "come pan", new_text: " con queso" } }],
+      [{ tool: "reply_comment", input: { commentId, body: "Agregué el queso." } }],
+    ]);
+
+    const { result } = await turn({ action: "apply", path: NOTE, commentId }, model);
+
+    expect(result.status).toBe("ok");
+    expect(await onDisk(NOTE)).toBe(TEXT.replace("come pan", "come pan con queso"));
+    const [comment] = CommentsFile.parse(JSON.parse(await onDisk(`${META}/comments.json`))).comments;
+    expect(comment?.thread.map((m) => [m.author, m.body])).toEqual([
+      ["mock/m", "Agrega el queso."],
+      ["mock/m", "Agregué el queso."],
+    ]);
+    expect((await git("log", "-1", "--format=%s")).trim()).toBe("ai(edit): 1 edición, 1 respuesta");
+    expect((await git("show", "--name-only", "--format=", "HEAD")).trim().split("\n").sort()).toEqual(
+      [NOTE, `${META}/comments.json`].sort(),
+    );
+    expect(await git("status", "--porcelain")).toBe("");
+  });
+});

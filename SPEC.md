@@ -69,6 +69,7 @@ src/
       tools.ts             # definiciones de herramientas (sección 7)
       prompts.ts           # prompts de sistema (sección 8)
       turn.ts              # ejecuta un turno y emite eventos (sección 6)
+      events.ts            # esquemas Zod de los eventos; sin dependencias del AI SDK, para el cliente
   app/
     api/...                # handlers delgados: validan con Zod y llaman a core
     (ui)/...               # páginas y componentes
@@ -322,7 +323,7 @@ SSE con `event: <tipo>` y `data: <JSON>`. Cada evento lleva `turnId`. El cliente
 
 | Evento | Datos | Cuándo |
 | --- | --- | --- |
-| `turn.start` | `{ turnId, action, model: ModelRef, mode }` | Al empezar |
+| `turn.start` | `{ turnId, action, model: ModelRef, mode: "comment" \| "write" \| "apply" }` | Al empezar. `mode` es el juego de herramientas de 7.3 |
 | `text.delta` | `{ text }` | Texto libre del modelo (respuestas en chat o hilos) |
 | `tool.call` | `{ callId, name, input }` | El modelo llama una herramienta |
 | `tool.result` | `{ callId, name, ok: boolean, error?: string }` | Resultado (incluye fallos de `replace` ambiguos) |
@@ -335,9 +336,11 @@ SSE con `event: <tipo>` y `data: <JSON>`. Cada evento lleva `turnId`. El cliente
 | `usage` | `Usage` | Al final del turno |
 | `commit` | `{ sha, message }` | Tras escribir a disco y commitear |
 | `turn.end` | `{ status: "ok" \| "noop" \| "error" \| "aborted" }` | Último evento. `noop` = la IA no cambió nada (sin commit). |
-| `error` | `{ code, message }` | Antes de `turn.end` con `status: "error"` |
+| `error` | `{ code, message }` | Antes de `turn.end` con `status: "error"`. Códigos del ejecutor: `mode_mismatch`, `comment_not_found`, `invariant_violation`, `hash_mismatch` (la nota cambió en disco durante un turno que la edita), `model_error`, `invalid_path`, `internal` y los de `RepoError` |
 
 **Streaming de dibujos.** Si el proveedor transmite la entrada de la herramienta en partes, el servidor extrae cada elemento SVG en cuanto se cierra, lo sanitiza y emite `drawing.element`. Si no, emite todos al recibir la llamada completa. La animación del cliente es la misma en ambos casos.
+
+**Detalles del ejecutor (ticket 009).** El `input` de `tool.call` de `draw` omite `svg`, que llega sin sanitizar. Si ya hay un turno en el repo, `runTurn` lanza `RepoError` `turn_in_progress` sin emitir eventos, y la ruta responde 409; cualquier otro fallo termina en `error` + `turn.end`.
 
 ## 7. Herramientas del agente
 

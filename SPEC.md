@@ -716,6 +716,8 @@ export function generationSettings(provider: ProviderConfig, params: GenerationP
 
 `@ai-sdk/openai-compatible` copia al cuerpo de la petición toda llave de `providerOptions[<nombre del proveedor>]` que no conozca, y el nombre es `provider.id`; así llegan `chat_template_kwargs` y `reasoning_budget` tal como los pide NIM. El razonamiento que vuelve en `reasoning_content` llega como partes `reasoning-delta` y el ejecutor lo emite como `reasoning.delta`.
 
+**Dónde se edita.** El diálogo «Ajustes» de la app (pie de la barra lateral, ticket 021) reemplaza al selector de modelo global: edita `defaultModel`, `providers[i].thinking` y `generation[modelKey(defaultModel)]` con `GET` + `PUT /api/config`.
+
 **Esfuerzo (solo interfaz).** «Ajustes» ofrece presets que se guardan como `thinking`: Apagado = `{ enabled: false }`, Bajo = 1024, Medio = 4096, Alto = 16384 tokens de presupuesto, Personalizado = presupuesto libre. Un `thinking` cuyo presupuesto no coincide con un preset se muestra como Personalizado.
 
 ## 13. Seguridad y secretos

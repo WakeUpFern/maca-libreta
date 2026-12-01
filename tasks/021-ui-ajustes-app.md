@@ -1,6 +1,6 @@
 # 021 — Interfaz: «Ajustes» de la app y razonamiento visible
 
-**Estado:** pendiente (depende de 020)
+**Estado:** aprobado
 **Modelo asignado:** sonnet (diálogo con varias secciones, estado de formulario y un evento nuevo del turno)
 **Historial:** —
 
@@ -49,3 +49,8 @@ Que desde una sección «Ajustes» de la app se elija el modelo global y su esfu
 - Editor, barra de formato y vista previa (ticket 023). No toques `Editor.tsx`, `VistaPrevia.tsx` ni la sección CSS del editor.
 - Parámetros por nota: los ajustes son globales por modelo.
 - Alta, baja o edición de proveedores (baseURL, key).
+
+## Reporte y revisión
+
+- worker-sonnet: PASS, rama `task/021-ui-ajustes-app` @ 8e006cb; 324 pruebas, build, e2e 28 passed / 2 skipped. Eliminó `SelectorModelo.tsx`; el botón de la barra tiene `aria-label` «Ajustes de la app». Arregló una carrera previa en el e2e del contador de tokens (esperar a que termine el turno). El e2e de razonamiento simula el SSE con `fetch` porque el modelo simulado no emite razonamiento.
+- Líder: diff revisado contra el ticket. Aprobado. SPEC §12.5 actualizado con dónde se edita.

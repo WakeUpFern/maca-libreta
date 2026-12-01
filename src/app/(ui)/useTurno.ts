@@ -9,6 +9,7 @@ export type EstadoTurno = {
   accion: TurnAction | null;
   pasos: number;
   texto: string;
+  razonamiento: string;
   inicio: number | null;
 };
 
@@ -21,7 +22,7 @@ export type ResultadoTurno = {
   segundos: number;
 };
 
-export const SIN_TURNO: EstadoTurno = { activo: false, accion: null, pasos: 0, texto: "", inicio: null };
+export const SIN_TURNO: EstadoTurno = { activo: false, accion: null, pasos: 0, texto: "", razonamiento: "", inicio: null };
 
 type Opciones = {
   /** Se espera antes de abrir el turno (guardar la nota para que el servidor vea el mismo texto). */
@@ -45,10 +46,11 @@ export function useTurno(opciones: Opciones) {
     corriendo.current = true;
     const inicio = Date.now();
     let texto = "";
+    let razonamiento = "";
     let pasos = 0;
     let error: string | null = null;
     let status: TurnStatus | null = null;
-    setEstado({ activo: true, accion, pasos: 0, texto: "", inicio });
+    setEstado({ activo: true, accion, pasos: 0, texto: "", razonamiento: "", inicio });
     try {
       await actuales.current.antes();
       const abort = new AbortController();
@@ -59,6 +61,9 @@ export function useTurno(opciones: Opciones) {
           if (evento.type === "text.delta") {
             texto += evento.text;
             setEstado((actual) => ({ ...actual, texto }));
+          } else if (evento.type === "reasoning.delta") {
+            razonamiento += evento.text;
+            setEstado((actual) => ({ ...actual, razonamiento }));
           } else if (evento.type === "tool.call") {
             pasos += 1;
             setEstado((actual) => ({ ...actual, pasos }));

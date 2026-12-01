@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 
 const SHOTS = process.env.MACA_SHOTS_DIR;
@@ -99,6 +101,7 @@ test("el contador muestra los tokens del último turno", async ({ page, request 
   const uso = page.getByTestId("uso-turno");
   await expect(uso).toContainText(/\d+ entrada/);
   await expect(uso).toContainText(/\d+ salida/);
+  await expect(page.getByTestId("trabajando")).toHaveCount(0);
 });
 
 test("en 1280 px el encabezado cabe en una fila", async ({ page, request }) => {
@@ -131,4 +134,161 @@ test("el diálogo de ajustes queda centrado", async ({ page, request }) => {
     })
     .toBeLessThan(2);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/ajustes-dialogo-1280.png` });
+});
+
+const PROVEEDOR = {
+  id: "nim-prueba",
+  kind: "openai-compatible",
+  baseURL: "https://integrate.api.nvidia.com/v1",
+  apiKeyEnv: "NIM_PRUEBA_API_KEY",
+  thinking: "chat-template",
+} as const;
+const MODELO = { provider: PROVEEDOR.id, model: "modelo-de-prueba" };
+const CLAVE = `${MODELO.provider}/${MODELO.model}`;
+
+type ConfigVault = { generation: Record<string, unknown>; defaultModel: { provider: string; model: string } };
+
+async function leerConfig(): Promise<ConfigVault> {
+  const dir = process.env.MACA_E2E_VAULT;
+  if (!dir) throw new Error("MACA_E2E_VAULT no está definido: lo fija playwright.config.ts");
+  return JSON.parse(await readFile(join(dir, ".notes-app", "config.json"), "utf8")) as ConfigVault;
+}
+
+/** Deja un proveedor con razonamiento por plantilla como modelo global y devuelve cómo restaurar la config. */
+async function prepararConfig(request: APIRequestContext) {
+  const original = await (await request.get("/api/config")).json();
+  const nueva = {
+    ...original,
+    defaultModel: MODELO,
+    providers: [...original.providers, PROVEEDOR],
+    generation: {},
+  };
+  const respuesta = await request.put("/api/config", { data: nueva });
+  expect(respuesta.ok(), await respuesta.text()).toBe(true);
+  return async () => {
+    const restaurada = await request.put("/api/config", { data: original });
+    expect(restaurada.ok()).toBe(true);
+  };
+}
+
+const dialogoApp = (page: Page) => page.getByRole("dialog", { name: "Ajustes", exact: true });
+
+test("Ajustes de la app guarda esfuerzo Alto y temperatura 0.6 en config.json", async ({ page, request }) => {
+  const restaurar = await prepararConfig(request);
+  try {
+    await page.goto("/");
+    const entrada = page.getByRole("button", { name: "Ajustes de la app" });
+    await entrada.click();
+    const dialogo = dialogoApp(page);
+    await expect(dialogo).toBeVisible();
+    await dialogo.getByLabel("Alto", { exact: true }).check();
+    await dialogo.getByRole("tab", { name: "Avanzado" }).click();
+    await dialogo.getByLabel("Temperatura").fill("0.6");
+    await dialogo.getByRole("button", { name: "Guardar ajustes" }).click();
+    await expect(dialogo).toBeHidden();
+    await expect(page.getByText(`Guardaste los ajustes de «${MODELO.model}».`)).toBeVisible();
+    await expect(entrada).toBeFocused();
+
+    const config = await leerConfig();
+    expect(config.defaultModel).toEqual(MODELO);
+    expect(config.generation[CLAVE]).toEqual({ temperature: 0.6, thinking: { enabled: true, budgetTokens: 16384 } });
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/ajustes-app-guardado.png` });
+  } finally {
+    await restaurar();
+  }
+});
+
+test("un presupuesto personalizado mayor que el máximo muestra el error y no guarda", async ({ page, request }) => {
+  const restaurar = await prepararConfig(request);
+  try {
+    await page.goto("/");
+    await page.getByRole("button", { name: "Ajustes de la app" }).click();
+    const dialogo = dialogoApp(page);
+    await dialogo.getByLabel("Personalizado", { exact: true }).check();
+    await dialogo.getByLabel("Presupuesto de razonamiento (tokens)").fill("5000");
+    await dialogo.getByRole("tab", { name: "Avanzado" }).click();
+    await dialogo.getByLabel("Máximo de tokens de salida").fill("2000");
+    await dialogo.getByRole("button", { name: "Guardar ajustes" }).click();
+
+    await expect(dialogo.getByText("El presupuesto no puede pasar del máximo de tokens de salida. Súbelo o baja el presupuesto.")).toBeVisible();
+    await expect(dialogo).toBeVisible();
+    expect((await leerConfig()).generation[CLAVE]).toBeUndefined();
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/ajustes-app-error.png` });
+  } finally {
+    await restaurar();
+  }
+});
+
+test("con Ollama el esfuerzo queda deshabilitado y el diálogo se cierra con Escape devolviendo el foco", async ({ page }) => {
+  await page.goto("/");
+  const entrada = page.getByRole("button", { name: "Ajustes de la app" });
+  await entrada.focus();
+  await page.keyboard.press("Enter");
+  const dialogo = dialogoApp(page);
+  await expect(dialogo).toBeVisible();
+  await expect(dialogo.getByLabel("Alto", { exact: true })).toBeDisabled();
+  await expect(dialogo.getByText("Ollama no admite razonamiento configurable todavía")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialogo).toBeHidden();
+  await expect(entrada).toBeFocused();
+});
+
+for (const ancho of [390, 1024, 1280]) {
+  test(`el diálogo de Ajustes cabe y se abre con teclado a ${ancho} px`, async ({ page }) => {
+    await page.setViewportSize({ width: ancho, height: 800 });
+    await page.goto("/");
+    await page.getByRole("button", { name: "Ajustes de la app" }).focus();
+    await page.keyboard.press("Enter");
+    const dialogo = dialogoApp(page);
+    await expect(dialogo).toBeVisible();
+    const caja = await dialogo.boundingBox();
+    expect(caja).not.toBeNull();
+    expect(caja?.x ?? -1).toBeGreaterThanOrEqual(0);
+    expect((caja?.x ?? 0) + (caja?.width ?? 0)).toBeLessThanOrEqual(ancho);
+    await dialogo.getByRole("tab", { name: "Avanzado" }).focus();
+    await page.keyboard.press("ArrowLeft");
+    await expect(dialogo.getByRole("tab", { name: "Modelo" })).toHaveAttribute("aria-selected", "true");
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/ajustes-app-${ancho}.png` });
+  });
+}
+
+test("reasoning.delta muestra «Estoy pensando» y el texto al desplegar", async ({ page, request }) => {
+  const path = "ajustes/razonamiento.md";
+  await crearNota(request, path);
+  await page.addInitScript(() => {
+    const original = window.fetch.bind(window);
+    window.fetch = (entrada, init) => {
+      const url = typeof entrada === "string" ? entrada : entrada instanceof Request ? entrada.url : entrada.href;
+      if (!url.includes("/api/turn")) return original(entrada, init);
+      const codificador = new TextEncoder();
+      const marco = (tipo: string, datos: object) =>
+        codificador.encode(`event: ${tipo}\ndata: ${JSON.stringify({ type: tipo, turnId: "t1", ...datos })}\n\n`);
+      const cuerpo = new ReadableStream<Uint8Array>({
+        start(control) {
+          control.enqueue(marco("turn.start", { action: "review", model: { provider: "ai", model: "test" }, mode: "comment" }));
+          control.enqueue(marco("reasoning.delta", { text: "Primero leo " }));
+          control.enqueue(marco("reasoning.delta", { text: "la nota con calma." }));
+          (window as unknown as { cerrarTurno: () => void }).cerrarTurno = () => {
+            control.enqueue(marco("turn.end", { status: "ok" }));
+            control.close();
+          };
+        },
+      });
+      return Promise.resolve(new Response(cuerpo, { headers: { "content-type": "text/event-stream" } }));
+    };
+  });
+  await abrirNota(page, path);
+  await page.getByRole("button", { name: "Revisar la nota" }).click();
+
+  const estado = page.getByTestId("trabajando");
+  await expect(estado).toContainText("Estoy pensando");
+  const boton = page.getByRole("button", { name: "Ver razonamiento" });
+  await expect(boton).toHaveAttribute("aria-expanded", "false");
+  await boton.click();
+  await expect(page.getByTestId("razonamiento")).toHaveText("Primero leo la nota con calma.");
+  await expect(page.getByRole("button", { name: "Ocultar razonamiento" })).toHaveAttribute("aria-expanded", "true");
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/razonamiento-visible.png` });
+
+  await page.evaluate(() => (window as unknown as { cerrarTurno: () => void }).cerrarTurno());
+  await expect(page.getByTestId("razonamiento")).toHaveCount(0);
 });

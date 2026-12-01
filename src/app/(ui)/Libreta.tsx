@@ -1,10 +1,11 @@
 "use client";
 
-import { FilePlus, List, X } from "lucide-react";
+import { FilePlus, List, Settings, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ApiError, createNote, listNotes, type NoteEntry } from "./api";
 import { ArbolNotas } from "./components/ArbolNotas";
 import { AvisoFlotante, type Aviso } from "./components/AvisoFlotante";
+import { AjustesApp } from "./components/AjustesApp";
 import { Boton } from "./components/Boton";
 import { Campo } from "./components/Campo";
 import { Dialogo } from "./components/Dialogo";
@@ -12,7 +13,6 @@ import { EncabezadoVista } from "./components/EncabezadoVista";
 import { EstadoVacio } from "./components/EstadoVacio";
 import { Marca } from "./components/Marca";
 import { NotaVista } from "./components/NotaVista";
-import { SelectorModelo } from "./components/SelectorModelo";
 import { buildTree, noteTitle, toNotePath } from "./tree";
 
 type Lista = { fase: "cargando" } | { fase: "error"; mensaje: string } | { fase: "lista"; notas: NoteEntry[] };
@@ -37,6 +37,7 @@ export function Libreta() {
   const [aviso, setAviso] = useState<Aviso | null>(null);
   const [panelAbierto, setPanelAbierto] = useState(false);
   const [listaMovilAbierta, setListaMovilAbierta] = useState(false);
+  const [ajustesAbiertos, setAjustesAbiertos] = useState(false);
   const [creando, setCreando] = useState(false);
   const [nombre, setNombre] = useState("");
   const [errorCrear, setErrorCrear] = useState<string | null>(null);
@@ -159,7 +160,19 @@ export function Libreta() {
           ) : null}
           {lista.fase === "lista" && !hayNotas ? <p className="barra-aviso">Todavía no tienes notas.</p> : null}
           {hayNotas ? <ArbolNotas nodos={arbol} seleccionada={seleccionada} alElegir={elegir} /> : null}
-          <SelectorModelo alAvisar={setAviso} />
+        </div>
+
+        <div className="barra-pie">
+          <Boton
+            claseExtra="barra-ajustes"
+            variante="texto"
+            ancho
+            aria-label="Ajustes de la app"
+            icono={<Settings size={15} strokeWidth={1.75} aria-hidden="true" />}
+            onClick={() => setAjustesAbiertos(true)}
+          >
+            <span className="boton-texto-visible">Ajustes</span>
+          </Boton>
         </div>
       </aside>
 
@@ -265,6 +278,8 @@ export function Libreta() {
           autoComplete="off"
         />
       </Dialogo>
+
+      <AjustesApp abierto={ajustesAbiertos} alCerrar={() => setAjustesAbiertos(false)} alAvisar={setAviso} />
 
       <AvisoFlotante aviso={aviso} alCerrar={cerrarAviso} />
     </div>

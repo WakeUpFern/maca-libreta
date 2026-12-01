@@ -9,10 +9,11 @@ type DialogoProps = {
   acciones: ReactNode;
   alCerrar: () => void;
   alEnviar?: () => void;
+  sinValidacionNativa?: boolean;
   children?: ReactNode;
 };
 
-export function Dialogo({ abierto, titulo, descripcion, acciones, alCerrar, alEnviar, children }: DialogoProps) {
+export function Dialogo({ abierto, titulo, descripcion, acciones, alCerrar, alEnviar, sinValidacionNativa, children }: DialogoProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const tituloId = useId();
 
@@ -39,6 +40,7 @@ export function Dialogo({ abierto, titulo, descripcion, acciones, alCerrar, alEn
       {abierto ? (
         <form
           method="dialog"
+          noValidate={sinValidacionNativa}
           onSubmit={(evento) => {
             evento.preventDefault();
             alEnviar?.();

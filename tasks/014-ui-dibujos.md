@@ -1,6 +1,6 @@
 # 014 — Interfaz: dibujos animados
 
-**Estado:** pendiente
+**Estado:** aprobado
 **Modelo asignado:** sonnet
 **Historial:** —
 
@@ -28,3 +28,8 @@ Mostrar cada dibujo como widget de bloque bajo su párrafo, animado trazo a traz
 ## Fuera de alcance
 
 - Todo lo demás.
+
+## Reporte y revisión
+
+- worker-sonnet: código y pruebas completos (285 pruebas, 14 e2e con AC8), pero el permiso automático le negó el commit. Con la autorización de Fernando, el líder hizo el commit b663c1b sin los archivos generados por el build.
+- Líder: aprobado. El SVG se importa con DOMParser + importNode y ya viene sanitizado por el servidor.

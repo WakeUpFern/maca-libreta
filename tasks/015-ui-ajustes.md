@@ -1,6 +1,6 @@
 # 015 — Interfaz: ajustes de nota, selector de modelo y tokens
 
-**Estado:** pendiente
+**Estado:** aprobado
 **Modelo asignado:** haiku
 **Historial:** —
 
@@ -30,3 +30,8 @@ Editar instrucciones y modo de la nota, elegir modelo por nota y global, y mostr
 ## Fuera de alcance
 
 - Todo lo demás.
+
+## Reporte y revisión
+
+- worker-haiku: PASS, rama `task/015-ui-ajustes` @ df7608a; 289 pruebas, 17 e2e; menú «Más», encabezado en una fila a 1280 px, diálogos centrados.
+- Líder: aprobado.

@@ -1,6 +1,6 @@
 # 008 — Registro de proveedores y redacción de secretos
 
-**Estado:** pendiente
+**Estado:** aprobado
 **Modelo asignado:** haiku
 **Historial:** —
 
@@ -46,3 +46,8 @@ Dependencias permitidas: `ai`, `@ai-sdk/openai-compatible`, `@ai-sdk/anthropic` 
 ## Fuera de alcance
 
 - No implementes el turno del agente ni rutas API.
+
+## Reporte y revisión
+
+- worker-haiku: PASS, rama `task/008-proveedores` @ 1a3b35c; 60 pruebas y typecheck en verde.
+- Líder: aprobado.

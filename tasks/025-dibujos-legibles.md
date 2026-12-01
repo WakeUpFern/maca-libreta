@@ -70,3 +70,14 @@ Que los dibujos de la IA salgan legibles con modelos modestos: el prompt enseña
 - Medir texto con una fuente real o un navegador.
 - Nuevos elementos SVG permitidos (`rect`, `polygon`), rellenos o animaciones nuevas.
 - La interfaz del cliente.
+
+## Historial de revisión
+
+**Intento 1 (worker sonnet, rama `task/025-dibujos-legibles` @ 6e9d621): cambios pedidos.** El resto del diff está bien. Un solo problema:
+
+- El cliente (`src/app/(ui)/lienzo-dibujo.ts`) crea su propio `<svg>` y solo copia los hijos: con el SVG guardado toma `raiz.children` y en vivo recibe cada elemento suelto de `drawableElements`. Los atributos del `svg` raíz (y, en vivo, de los `g`) se pierden. Los ejemplos de `DRAWING_GUIDE` ponen `font-size`, `text-anchor`, `stroke` y `fill` en el raíz, así que en pantalla los textos saldrían a 16 px y alineados a la izquierda, y `checkLayout` mediría algo distinto a lo que se ve.
+
+**Arreglo pedido:**
+1. `svg-sanitize.ts`: al sanitizar, baja a cada elemento dibujable los atributos heredables permitidos (`stroke`, `stroke-width`, `stroke-linecap`, `stroke-linejoin`, `fill`, `font-size`, `text-anchor`) que tenga algún ancestro (`svg` o `g`) y que el elemento no traiga ya; el más cercano gana. Las reglas de color de `stroke`/`fill` se aplican después, igual que hoy. Así el SVG guardado y cada `drawing.element` son autosuficientes. Prueba en `tests/core/svg-sanitize.test.ts`: un `text` dentro de `<svg font-size="14" text-anchor="middle"><g font-size="18">…` sale con `font-size="18"` y `text-anchor="middle"`, y `drawableElements` también los trae.
+2. `svg-layout.ts`: con el paso 1, ya no necesita heredar de ancestros; lee solo los atributos del elemento (por defecto 16 y `start`). Ajusta sus pruebas si dependían de la herencia.
+3. Los ejemplos de `DRAWING_GUIDE` ponen `font-size` y `text-anchor="middle"` en cada `text` (más claro para el modelo), y siguen pasando `sanitizeSvg` + `checkLayout`.

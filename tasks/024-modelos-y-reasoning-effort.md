@@ -1,6 +1,6 @@
 # 024 — Lista de modelos por proveedor y razonamiento con `reasoning_effort`
 
-**Estado:** pendiente
+**Estado:** integrado
 **Modelo asignado:** sonnet (toca esquemas, traducción de generación, una ruta de API y el diálogo «Ajustes»)
 **Historial:** —
 
@@ -68,3 +68,9 @@ Que en «Ajustes» se pueda elegir `moonshotai/kimi-k3.1-pro` (u otro modelo) de
 - Consultar `GET /models` de NIM u otros proveedores en la nube.
 - Cambiar el prompt o la herramienta `draw` (ticket 025).
 - Mandar `reasoning_effort: "none"` cuando el esfuerzo está apagado.
+
+## Reporte final
+
+- Worker sonnet: PASS en el primer intento (rama `task/024-modelos-y-reasoning-effort` @ f4a02ce). typecheck, 371 pruebas y `ajustes.spec.ts` (13) en verde.
+- Ajustes del líder al integrar: `thinkingStyle` admite `"none"` (si no, elegir «No lo admite» en un proveedor con estilo propio no se guardaba); se quitaron cambios generados por Next en `next-env.d.ts`, `tsconfig.json` y `tsconfig.tsbuildinfo` (ahora en `.gitignore`).
+- pstack no estaba en el cache de plugins de la sesión en la nube; no hubo revisión thermo-nuclear.

@@ -198,6 +198,48 @@ test("Ajustes de la app guarda esfuerzo Alto y temperatura 0.6 en config.json", 
   }
 });
 
+test("con un modelo reasoning_effort el select lo sugiere, Bajo se guarda como 1024 y el modelo entra a la lista", async ({ page, request }) => {
+  const original = await (await request.get("/api/config")).json();
+  const nim = { id: "nim-effort", kind: "openai-compatible", baseURL: "https://integrate.api.nvidia.com/v1", apiKeyEnv: "NIM_EFFORT_API_KEY" };
+  const modelo = "moonshotai/kimi-k3.1-pro";
+  const respuesta = await request.put("/api/config", {
+    data: { ...original, defaultModel: { provider: nim.id, model: "llama3" }, providers: [...original.providers, nim], generation: {} },
+  });
+  expect(respuesta.ok(), await respuesta.text()).toBe(true);
+  try {
+    await page.goto("/");
+    await page.getByRole("button", { name: "Ajustes de la app" }).click();
+    const dialogo = dialogoApp(page);
+    await expect(dialogo).toBeVisible();
+    const estilo = dialogo.getByLabel("Cómo pide razonamiento este modelo");
+    await expect(estilo).toHaveValue("none");
+    await expect(dialogo.getByLabel("Bajo", { exact: true })).toBeDisabled();
+
+    await dialogo.getByRole("combobox", { name: "Modelo", exact: true }).fill(modelo);
+    await expect(estilo).toHaveValue("reasoning-effort");
+    await expect(dialogo.getByLabel("Personalizado", { exact: true })).toBeDisabled();
+    await expect(dialogo.getByText("Este modelo recibe el esfuerzo como low, medium o high.")).toBeVisible();
+    await dialogo.getByLabel("Bajo", { exact: true }).check();
+
+    const guardado = page.waitForRequest((peticion) => peticion.url().endsWith("/api/config") && peticion.method() === "PUT");
+    await dialogo.getByRole("button", { name: "Guardar ajustes" }).click();
+    const cuerpo = (await guardado).postDataJSON() as {
+      generation: Record<string, unknown>;
+      providers: { id: string; models?: string[] }[];
+    };
+    expect(cuerpo.generation[`${nim.id}/${modelo}`]).toEqual({
+      thinking: { enabled: true, budgetTokens: 1024 },
+      thinkingStyle: "reasoning-effort",
+    });
+    expect(cuerpo.providers.find((candidato) => candidato.id === nim.id)?.models).toContain(modelo);
+    await expect(dialogo).toBeHidden();
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/ajustes-app-reasoning-effort.png` });
+  } finally {
+    const restaurada = await request.put("/api/config", { data: original });
+    expect(restaurada.ok()).toBe(true);
+  }
+});
+
 test("un presupuesto personalizado mayor que el máximo muestra el error y no guarda", async ({ page, request }) => {
   const restaurar = await prepararConfig(request);
   try {

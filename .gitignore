@@ -8,3 +8,4 @@ playwright-report
 .claude/worktrees/
 vault/
 AGENTS.md
+tsconfig.tsbuildinfo

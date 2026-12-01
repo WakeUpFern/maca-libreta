@@ -219,7 +219,7 @@ export const GenerationParams = z.object({
   maxOutputTokens: z.number().int().min(256).max(131072).optional(),
   thinking: ThinkingParams.optional(), // si falta, no se manda nada de razonamiento
   // Solo openai-compatible: sobrescribe provider.thinking para este modelo (§12.5).
-  thinkingStyle: z.enum(["chat-template", "reasoning-effort"]).optional(),
+  thinkingStyle: z.enum(["none", "chat-template", "reasoning-effort"]).optional(),
 }).strict(); // + superRefine: budgetTokens <= maxOutputTokens cuando ambos existen
 export type GenerationParams = z.infer<typeof GenerationParams>;
 

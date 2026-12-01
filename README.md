@@ -45,12 +45,15 @@ La configuración del vault vive en `.notes-app/config.json` dentro de la carpet
       "id": "nim",
       "kind": "openai-compatible",
       "baseURL": "https://integrate.api.nvidia.com/v1",
-      "apiKeyEnv": "NVIDIA_API_KEY"
+      "apiKeyEnv": "NVIDIA_API_KEY",
+      "models": ["moonshotai/kimi-k3.1-pro", "nvidia/nemotron-3.5-lightning-30b-a3b"]
     }
   ],
-  "defaultModel": { "provider": "nim", "model": "NOMBRE_DEL_MODELO" }
+  "defaultModel": { "provider": "nim", "model": "moonshotai/kimi-k3.1-pro" }
 }
 ```
+
+El campo Modelo de «Ajustes» sugiere la lista `models` y acepta cualquier otro ID.
 
 - `apiKeyEnv` es el **nombre** de la variable de entorno, nunca la key. La key va en `.env`, por ejemplo `NVIDIA_API_KEY=...`.
 - Reinicia el contenedor tras cambiar `.env`: `docker compose up -d`.

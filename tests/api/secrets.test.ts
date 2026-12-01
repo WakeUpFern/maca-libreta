@@ -122,4 +122,13 @@ describe("AC11: las keys nunca salen del entorno", () => {
     const providers = (await (await getProviders(request("GET", "/api/providers"))).json()) as { providers: unknown[] };
     expect(providers.providers).toEqual([{ id: "nim", configured: true }]);
   });
+
+  it("GET /api/providers expone models de un proveedor en la nube y los omite si la lista está vacía", async () => {
+    const lista = ["moonshotai/kimi-k3.1-pro", "nvidia/nemotron-3.5-lightning-30b-a3b"];
+    const provider = { ...CONFIG.providers[0], models: lista };
+    const saved = await putConfig(request("PUT", "/api/config", { ...CONFIG, providers: [provider] }));
+    expect(saved.status).toBe(200);
+    const providers = (await (await getProviders(request("GET", "/api/providers"))).json()) as { providers: unknown[] };
+    expect(providers.providers).toEqual([{ id: "nim", configured: true, models: lista }]);
+  });
 });

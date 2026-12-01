@@ -1,11 +1,11 @@
 "use client";
 
 import { useEffect, useId, useState } from "react";
-import { modelKey } from "../../../core/generation";
-import type { AppConfig, GenerationParams, ModelRef, ProviderConfig } from "../../../core/schemas";
+import { effortFromBudget, modelKey } from "../../../core/generation";
+import type { AppConfig, GenerationParams, ModelRef, ProviderConfig, ThinkingStyle } from "../../../core/schemas";
 import { ApiError, getConfig, putConfig } from "../api";
 import { esfuerzoDe, parametrosDe, type Esfuerzo, type ErroresAjustes } from "../esfuerzo";
-import { cargarCatalogo, type Catalogo } from "../modelos";
+import { cargarCatalogo, estiloSugerido, type Catalogo } from "../modelos";
 import type { Aviso } from "./AvisoFlotante";
 import { Boton } from "./Boton";
 import { Campo } from "./Campo";
@@ -28,7 +28,16 @@ const NIVELES: readonly { valor: Esfuerzo; etiqueta: string }[] = [
   { valor: "personalizado", etiqueta: "Personalizado" },
 ];
 
+const ESTILOS: readonly { valor: ThinkingStyle; etiqueta: string }[] = [
+  { valor: "none", etiqueta: "No lo admite" },
+  { valor: "chat-template", etiqueta: "Plantilla de chat (Nemotron, Qwen)" },
+  { valor: "reasoning-effort", etiqueta: "reasoning_effort (Kimi, DeepSeek)" },
+];
+
+const PRESET_DE_NIVEL = { low: "bajo", medium: "medio", high: "alto" } as const;
+
 const AYUDA_ESFUERZO = "Más esfuerzo piensa más antes de responder: tarda más y gasta más tokens.";
+const AYUDA_EFFORT = "Este modelo recibe el esfuerzo como low, medium o high.";
 const AYUDA_OLLAMA = "Ollama no admite razonamiento configurable todavía";
 
 type Carga = { fase: "cargando" } | { fase: "error"; mensaje: string } | { fase: "lista"; catalogo: Catalogo };
@@ -55,6 +64,13 @@ function proveedorDe(config: AppConfig, id: string): ProviderConfig | undefined 
   return config.providers.find((entrada) => entrada.id === id);
 }
 
+function estiloInicial(config: AppConfig, proveedor: string, modelo: string): ThinkingStyle {
+  const provider = proveedorDe(config, proveedor);
+  if (provider?.kind !== "openai-compatible") return "none";
+  const guardado = config.generation[modelKey({ provider: proveedor, model: modelo })]?.thinkingStyle;
+  return guardado ?? estiloSugerido(modelo) ?? provider.thinking;
+}
+
 type AjustesAppProps = {
   abierto: boolean;
   alCerrar: () => void;
@@ -68,7 +84,7 @@ export function AjustesApp({ abierto, alCerrar, alAvisar }: AjustesAppProps) {
   const [proveedor, setProveedor] = useState("");
   const [modelo, setModelo] = useState("");
   const [campos, setCampos] = useState<Campos>(camposDe(undefined));
-  const [plantilla, setPlantilla] = useState(false);
+  const [estilo, setEstilo] = useState<ThinkingStyle>("none");
   const [errores, setErrores] = useState<ErroresAjustes>({});
   const [errorGeneral, setErrorGeneral] = useState<string | null>(null);
   const [guardando, setGuardando] = useState(false);
@@ -81,7 +97,6 @@ export function AjustesApp({ abierto, alCerrar, alAvisar }: AjustesAppProps) {
     setSeccion("modelo");
     setErrores({});
     setErrorGeneral(null);
-    setPlantilla(false);
     cargarCatalogo()
       .then((catalogo) => {
         if (!vigente) return;
@@ -89,6 +104,7 @@ export function AjustesApp({ abierto, alCerrar, alAvisar }: AjustesAppProps) {
         setProveedor(defaultModel.provider);
         setModelo(defaultModel.model);
         setCampos(camposDe(generation[modelKey(defaultModel)]));
+        setEstilo(estiloInicial(catalogo.config, defaultModel.provider, defaultModel.model));
         setCarga({ fase: "lista", catalogo });
       })
       .catch((fallo: unknown) => {
@@ -106,9 +122,20 @@ export function AjustesApp({ abierto, alCerrar, alAvisar }: AjustesAppProps) {
   const catalogo = carga.fase === "lista" ? carga.catalogo : null;
   const config = catalogo?.config ?? null;
   const elegido = config ? proveedorDe(config, proveedor) : undefined;
-  const sinPlantilla = elegido?.kind === "openai-compatible" && elegido.thinking === "none";
-  const soportaEsfuerzo = elegido?.kind === "ollama" ? false : sinPlantilla ? plantilla : true;
-  const esfuerzoVisible: Esfuerzo = campos.esfuerzo ?? "apagado";
+  const esOpenAI = elegido?.kind === "openai-compatible";
+  const soportaEsfuerzo = elegido?.kind === "ollama" ? false : esOpenAI ? estilo !== "none" : true;
+  const soloNiveles = esOpenAI && estilo === "reasoning-effort";
+  const esfuerzoGuardable: Esfuerzo | null =
+    soloNiveles && campos.esfuerzo === "personalizado"
+      ? PRESET_DE_NIVEL[effortFromBudget(Number(campos.presupuesto) || undefined)]
+      : campos.esfuerzo;
+  const esfuerzoVisible: Esfuerzo = esfuerzoGuardable ?? "apagado";
+
+  function cambiarModelo(texto: string) {
+    setModelo(texto);
+    if (!config) return;
+    setEstilo(estiloInicial(config, proveedor, texto.trim()));
+  }
 
   function cambiar(patch: Partial<Campos>) {
     setCampos((actuales) => ({ ...actuales, ...patch }));
@@ -117,10 +144,10 @@ export function AjustesApp({ abierto, alCerrar, alAvisar }: AjustesAppProps) {
   function cambiarProveedor(id: string) {
     if (!config) return;
     setProveedor(id);
-    setPlantilla(false);
     const ref: ModelRef = config.defaultModel;
     const mismo = id === ref.provider;
     setModelo(mismo ? ref.model : "");
+    setEstilo(estiloInicial(config, id, mismo ? ref.model : ""));
     setCampos(camposDe(mismo ? config.generation[modelKey(ref)] : undefined));
     setErrores({});
   }
@@ -147,7 +174,7 @@ export function AjustesApp({ abierto, alCerrar, alAvisar }: AjustesAppProps) {
     try {
       const actual = await getConfig();
       const resultado = parametrosDe(
-        { ...campos, esfuerzo: soportaEsfuerzo ? campos.esfuerzo : null },
+        { ...campos, esfuerzo: soportaEsfuerzo ? esfuerzoGuardable : null },
         actual.generation[clave]?.thinking,
       );
       if (!resultado.ok) {
@@ -162,13 +189,18 @@ export function AjustesApp({ abierto, alCerrar, alAvisar }: AjustesAppProps) {
         ...actual,
         defaultModel,
         providers: actual.providers.map((candidato) =>
-          candidato.id === proveedor && candidato.kind === "openai-compatible" && plantilla && candidato.thinking === "none"
-            ? { ...candidato, thinking: "chat-template" }
+          candidato.id === proveedor && candidato.kind !== "ollama" && !candidato.models.includes(nombre)
+            ? { ...candidato, models: [...candidato.models, nombre] }
             : candidato,
         ),
         generation: { ...generation },
       };
-      if (Object.keys(resultado.params).length > 0) siguiente.generation[clave] = resultado.params;
+      const proveedorActual = proveedorDe(actual, proveedor);
+      const params: GenerationParams = { ...resultado.params };
+      if (proveedorActual?.kind === "openai-compatible" && estilo !== proveedorActual.thinking) {
+        params.thinkingStyle = estilo;
+      }
+      if (Object.keys(params).length > 0) siguiente.generation[clave] = params;
       else delete siguiente.generation[clave];
       await putConfig(siguiente);
       alAvisar({ texto: `Guardaste los ajustes de «${nombre}».`, tipo: "listo" });
@@ -182,7 +214,7 @@ export function AjustesApp({ abierto, alCerrar, alAvisar }: AjustesAppProps) {
     }
   }
 
-  const ayudaEsfuerzo = elegido?.kind === "ollama" ? AYUDA_OLLAMA : AYUDA_ESFUERZO;
+  const ayudaEsfuerzo = elegido?.kind === "ollama" ? AYUDA_OLLAMA : soloNiveles ? AYUDA_EFFORT : AYUDA_ESFUERZO;
 
   return (
     <Dialogo
@@ -221,14 +253,27 @@ export function AjustesApp({ abierto, alCerrar, alAvisar }: AjustesAppProps) {
                     proveedor={proveedor}
                     alCambiarProveedor={cambiarProveedor}
                     modelo={modelo}
-                    alCambiarModelo={setModelo}
+                    alCambiarModelo={cambiarModelo}
                     etiquetaProveedor="Proveedor"
                   />
-                  {sinPlantilla ? (
-                    <label className="ajustes-casilla">
-                      <input type="checkbox" checked={plantilla} onChange={(evento) => setPlantilla(evento.target.checked)} />
-                      <span>Este proveedor acepta razonamiento por plantilla (NVIDIA NIM, vLLM)</span>
-                    </label>
+                  {esOpenAI ? (
+                    <div className="campo">
+                      <label htmlFor={`${grupoId}-estilo`} className="campo-etiqueta">
+                        Cómo pide razonamiento este modelo
+                      </label>
+                      <select
+                        id={`${grupoId}-estilo`}
+                        className="campo-control campo-select"
+                        value={estilo}
+                        onChange={(evento) => setEstilo(evento.target.value as ThinkingStyle)}
+                      >
+                        {ESTILOS.map((opcion) => (
+                          <option key={opcion.valor} value={opcion.valor}>
+                            {opcion.etiqueta}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
                   ) : null}
                   <fieldset className="segmentos-grupo" disabled={!soportaEsfuerzo}>
                     <legend className="campo-etiqueta">Esfuerzo de razonamiento</legend>
@@ -237,6 +282,7 @@ export function AjustesApp({ abierto, alCerrar, alAvisar }: AjustesAppProps) {
                         <label key={nivel.valor} className="segmento">
                           <input
                             type="radio"
+                            disabled={soloNiveles && nivel.valor === "personalizado"}
                             name={`${grupoId}-esfuerzo`}
                             value={nivel.valor}
                             checked={esfuerzoVisible === nivel.valor}
@@ -248,7 +294,7 @@ export function AjustesApp({ abierto, alCerrar, alAvisar }: AjustesAppProps) {
                     </div>
                     <span className="campo-ayuda">{ayudaEsfuerzo}</span>
                   </fieldset>
-                  {soportaEsfuerzo && esfuerzoVisible === "personalizado" ? (
+                  {soportaEsfuerzo && !soloNiveles && esfuerzoVisible === "personalizado" ? (
                     <Campo
                       etiqueta="Presupuesto de razonamiento (tokens)"
                       type="number"

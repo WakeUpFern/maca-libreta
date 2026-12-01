@@ -213,4 +213,31 @@ describe("toolSchemas", () => {
       toolSchemas.reply_comment.safeParse({ commentId: "c_01", body: "respuesta" }).success,
     ).toBe(false);
   });
+
+  it("models vale [] por defecto y thinking acepta reasoning-effort", () => {
+    const viejo = AppConfig.parse(appConfig());
+    const nim = viejo.providers[0];
+    expect(nim?.kind === "openai-compatible" && nim.models).toEqual([]);
+    const nuevo = AppConfig.parse(
+      appConfig({
+        providers: [
+          { id: "nim", kind: "openai-compatible", baseURL: "https://x.test/v1", apiKeyEnv: "NIM_API_KEY", thinking: "reasoning-effort", models: ["a/b"] },
+          { id: "anthropic", kind: "anthropic" },
+        ],
+        defaultModel: { provider: "nim", model: "a/b" },
+      }),
+    );
+    const [uno, dos] = nuevo.providers;
+    expect(uno?.kind === "openai-compatible" && [uno.thinking, uno.models]).toEqual(["reasoning-effort", ["a/b"]]);
+    expect(dos?.kind === "anthropic" && dos.models).toEqual([]);
+  });
+
+  const gen = (params: Record<string, unknown>) => AppConfig.safeParse(appConfig({ generation: { "ollama/qwen3": params } }));
+
+  it("thinkingStyle acepta none, chat-template y reasoning-effort, y rechaza otros valores", () => {
+    expect(gen({ thinkingStyle: "reasoning-effort" }).success).toBe(true);
+    expect(gen({ thinkingStyle: "chat-template" }).success).toBe(true);
+    expect(gen({ thinkingStyle: "none" }).success).toBe(true);
+    expect(gen({ thinkingStyle: "otro" }).success).toBe(false);
+  });
 });

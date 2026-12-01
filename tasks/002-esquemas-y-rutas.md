@@ -1,6 +1,6 @@
 # 002 — Esquemas Zod y validación de rutas
 
-**Estado:** aprobado
+**Estado:** integrado (c94f5f6)
 **Modelo asignado:** haiku
 **Historial:** —
 

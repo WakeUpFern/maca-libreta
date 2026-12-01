@@ -1,6 +1,6 @@
 # 021 — Interfaz: «Ajustes» de la app y razonamiento visible
 
-**Estado:** aprobado
+**Estado:** integrado (ed98a34)
 **Modelo asignado:** sonnet (diálogo con varias secciones, estado de formulario y un evento nuevo del turno)
 **Historial:** —
 

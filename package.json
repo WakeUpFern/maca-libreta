@@ -15,6 +15,7 @@
     "@ai-sdk/anthropic": "4.0.112",
     "@ai-sdk/openai-compatible": "3.0.97",
     "ai": "7.0.186",
+    "isomorphic-dompurify": "4.7.0",
     "next": "16.4.6",
     "react": "19.3.1",
     "react-dom": "19.3.1",

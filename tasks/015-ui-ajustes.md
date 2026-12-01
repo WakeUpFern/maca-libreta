@@ -1,6 +1,6 @@
 # 015 — Interfaz: ajustes de nota, selector de modelo y tokens
 
-**Estado:** aprobado
+**Estado:** integrado (e8f4eaa)
 **Modelo asignado:** haiku
 **Historial:** —
 

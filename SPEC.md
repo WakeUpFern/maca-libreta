@@ -189,7 +189,8 @@ export const ProviderConfig = z.discriminatedUnion("kind", [
     // Nombre de la variable de entorno que guarda la key, nunca la key.
     apiKeyEnv: z.string().regex(/^[A-Z][A-Z0-9_]*_API_KEY$/),
     // Cómo pide razonamiento este proveedor (§12.5). "none": se ignora `thinking`.
-    thinking: z.enum(["none", "chat-template"]).default("none"),
+    thinking: z.enum(["none", "chat-template", "reasoning-effort"]).default("none"),
+    models: z.array(z.string().min(1).max(200)).max(100).default([]), // sugerencias del selector
   }),
   z.object({
     id: ProviderId,
@@ -200,6 +201,7 @@ export const ProviderConfig = z.discriminatedUnion("kind", [
     id: ProviderId,
     kind: z.literal("anthropic"),
     apiKeyEnv: z.string().regex(/^[A-Z][A-Z0-9_]*_API_KEY$/).default("ANTHROPIC_API_KEY"),
+    models: z.array(z.string().min(1).max(200)).max(100).default([]),
   }),
 ]);
 export type ProviderConfig = z.infer<typeof ProviderConfig>;
@@ -216,6 +218,8 @@ export const GenerationParams = z.object({
   topP: z.number().gt(0).max(1).optional(),
   maxOutputTokens: z.number().int().min(256).max(131072).optional(),
   thinking: ThinkingParams.optional(), // si falta, no se manda nada de razonamiento
+  // Solo openai-compatible: sobrescribe provider.thinking para este modelo (§12.5).
+  thinkingStyle: z.enum(["chat-template", "reasoning-effort"]).optional(),
 }).strict(); // + superRefine: budgetTokens <= maxOutputTokens cuando ambos existen
 export type GenerationParams = z.infer<typeof GenerationParams>;
 
@@ -334,7 +338,7 @@ export const TurnRequest = z.discriminatedUnion("action", [
 
 | Método y ruta | Salida |
 | --- | --- |
-| `GET /api/providers` | `{ providers: { id, configured: boolean, models?: string[] }[] }`. `configured` dice si hay key en el entorno; **nunca** devuelve la key. Para Ollama, lista modelos con `GET /api/tags` de Ollama. |
+| `GET /api/providers` | `{ providers: { id, configured: boolean, models?: string[] }[] }`. `configured` dice si hay key en el entorno; **nunca** devuelve la key. Para Ollama, lista modelos con `GET /api/tags` de Ollama; para `openai-compatible` y `anthropic`, devuelve `provider.models` de la config. |
 | `GET /api/config` / `PUT /api/config` | `AppConfig`. `PUT` rechaza llaves extra (`.strict()`), así que no se puede guardar una key ahí. |
 
 ## 6. Eventos de streaming
@@ -657,7 +661,7 @@ Se aplica **antes** de guardar y otra vez **antes** de servir (defensa en profun
 
 Los ejemplos de `baseURL` son orientativos: se verifican contra la documentación de cada proveedor al configurarlo. Requisito para cualquier modelo: tool calling y streaming. Si el modelo responde sin soportar herramientas, el turno termina con error `model_unsupported`.
 
-`GET /api/providers` lista los proveedores de `config.providers` con `configured: boolean` (si existe la variable de su key) y, para Ollama, sus modelos (`GET /api/tags`). Nunca devuelve keys.
+`GET /api/providers` lista los proveedores de `config.providers` con `configured: boolean` (si existe la variable de su key) y sus modelos: para Ollama, `GET /api/tags`; para los demás, la lista `models` de `config.json`, que «Ajustes» amplía al guardar un modelo escrito a mano. El campo de modelo siempre acepta cualquier ID. Nunca devuelve keys.
 
 ### 12.2 Selección
 
@@ -703,20 +707,23 @@ export type GenerationSettings = {
 export function generationSettings(provider: ProviderConfig, params: GenerationParams | undefined): GenerationSettings;
 ```
 
-`runTurn` busca `config.generation[modelKey(modelRef)]` y el `ProviderConfig` de `modelRef.provider`, y pasa el resultado a `streamText`. Traducción de `thinking`:
+`runTurn` busca `config.generation[modelKey(modelRef)]` y el `ProviderConfig` de `modelRef.provider`, y pasa el resultado a `streamText`. Para `openai-compatible`, el estilo efectivo es `params.thinkingStyle ?? provider.thinking`, porque en un mismo proveedor (NIM) Nemotron usa plantilla y Kimi usa `reasoning_effort`. Traducción de `thinking`:
 
 | Proveedor | `thinking` | `providerOptions` |
 | --- | --- | --- |
 | `openai-compatible`, `thinking: "chat-template"` (NVIDIA NIM, vLLM, SGLang) | `{ enabled: true, budgetTokens: n }` | `{ [provider.id]: { chat_template_kwargs: { enable_thinking: true }, reasoning_budget: n } }` |
 | ídem | `{ enabled: true }` sin presupuesto | `{ [provider.id]: { chat_template_kwargs: { enable_thinking: true } } }` |
 | ídem | `{ enabled: false }` | `{ [provider.id]: { chat_template_kwargs: { enable_thinking: false } } }` |
-| `openai-compatible` con `thinking: "none"`, `ollama` | cualquiera | sin `providerOptions` |
+| `openai-compatible`, estilo `"reasoning-effort"` (Kimi, DeepSeek, modelos tipo OpenAI) | `{ enabled: true, budgetTokens: n }` | `{ [provider.id]: { reasoningEffort: e } }`, `e` = `low` si n ≤ 1024, `medium` si n ≤ 4096, `high` si no |
+| ídem | `{ enabled: true }` sin presupuesto | `{ [provider.id]: { reasoningEffort: "medium" } }` |
+| ídem | `{ enabled: false }` | sin `providerOptions` |
+| `openai-compatible` con estilo `"none"`, `ollama` | cualquiera | sin `providerOptions` |
 | `anthropic` | `{ enabled: true, budgetTokens: n }` | `{ anthropic: { thinking: { type: "enabled", budgetTokens: n } } }` (sin presupuesto: n = 4096) |
 | `anthropic` | `{ enabled: false }` | sin `providerOptions` |
 
 `@ai-sdk/openai-compatible` copia al cuerpo de la petición toda llave de `providerOptions[<nombre del proveedor>]` que no conozca, y el nombre es `provider.id`; así llegan `chat_template_kwargs` y `reasoning_budget` tal como los pide NIM. El razonamiento que vuelve en `reasoning_content` llega como partes `reasoning-delta` y el ejecutor lo emite como `reasoning.delta`.
 
-**Dónde se edita.** El diálogo «Ajustes» de la app (pie de la barra lateral, ticket 021) reemplaza al selector de modelo global: edita `defaultModel`, `providers[i].thinking` y `generation[modelKey(defaultModel)]` con `GET` + `PUT /api/config`.
+**Dónde se edita.** El diálogo «Ajustes» de la app (pie de la barra lateral, ticket 021) reemplaza al selector de modelo global: edita `defaultModel`, `providers[i].models` y `generation[modelKey(defaultModel)]` (incluido `thinkingStyle`, ticket 024) con `GET` + `PUT /api/config`.
 
 **Esfuerzo (solo interfaz).** «Ajustes» ofrece presets que se guardan como `thinking`: Apagado = `{ enabled: false }`, Bajo = 1024, Medio = 4096, Alto = 16384 tokens de presupuesto, Personalizado = presupuesto libre. Un `thinking` cuyo presupuesto no coincide con un preset se muestra como Personalizado.
 

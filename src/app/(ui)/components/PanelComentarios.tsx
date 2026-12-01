@@ -24,6 +24,7 @@ type PanelComentariosProps = {
   seleccionado: string | null;
   modo: AiMode;
   turno: EstadoTurno;
+  enVuelo: readonly string[];
   mensajesChat: readonly MensajeChat[];
   alSeleccionar: (id: string | null) => void;
   alResolver: (id: string) => void;
@@ -39,6 +40,7 @@ export function PanelComentarios({
   seleccionado,
   modo,
   turno,
+  enVuelo,
   mensajesChat,
   alSeleccionar,
   alResolver,
@@ -62,6 +64,7 @@ export function PanelComentarios({
           comentario={comentario}
           abierto={seleccionado === comentario.id}
           ocupado={turno.activo}
+          enVuelo={enVuelo.includes(comentario.id)}
           alAbrir={() => alSeleccionar(seleccionado === comentario.id ? null : comentario.id)}
           alResolver={() => alResolver(comentario.id)}
           alReabrir={() => alReabrir(comentario.id)}

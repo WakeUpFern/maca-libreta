@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 
@@ -6,6 +6,7 @@ const SHOTS = process.env.MACA_SHOTS_DIR;
 const TEXTO = "# Plan\n\nLa memoria vive en el hipocampo. Otra frase aquí.\n";
 const EXACTO = "La memoria vive en el hipocampo.";
 const ID = "c_01HZ0000000000000000000001";
+const ID_B = "c_01HZ0000000000000000000002";
 
 const creadas: string[] = [];
 
@@ -40,6 +41,35 @@ async function sembrar(request: APIRequestContext, path: string, content = TEXTO
           thread: [{ author: "ai", body: "¿Por qué el hipocampo y no otra región?", at: ahora }],
           createdAt: ahora,
         },
+      ],
+    }),
+  );
+}
+
+/** Crea la nota por la API y siembra dos comentarios abiertos en su comments.json. */
+async function sembrarDos(request: APIRequestContext, path: string) {
+  const respuesta = await request.post("/api/notes", { data: { path, content: TEXTO } });
+  expect(respuesta.status()).toBe(201);
+  creadas.push(path);
+  const archivo = join(vault(), `${path}.meta`, "comments.json");
+  await mkdir(dirname(archivo), { recursive: true });
+  const ahora = new Date().toISOString();
+  const comentario = (id: string, exact: string, prefix: string, suffix: string) => ({
+    id,
+    anchor: { exact, prefix, suffix },
+    author: "ai",
+    kind: "question",
+    status: "open",
+    thread: [{ author: "ai", body: `¿Por qué «${exact}»?`, at: ahora }],
+    createdAt: ahora,
+  });
+  await writeFile(
+    archivo,
+    JSON.stringify({
+      version: 1,
+      comments: [
+        comentario(ID, EXACTO, "# Plan\n\n", " Otra frase aquí.\n"),
+        comentario(ID_B, "Otra frase aquí.", "hipocampo. ", "\n"),
       ],
     }),
   );
@@ -151,6 +181,33 @@ test("responder, responder a la IA, resolver y reabrir", async ({ page, request 
   await page.getByRole("button", { name: "Reabrir" }).click();
   await expect(page.locator(".cm-comentario")).toHaveText(EXACTO);
   await expect(page.getByRole("status").filter({ hasText: "Reabriste el comentario." })).toBeVisible();
+});
+
+test("resolver dos comentarios seguidos sin esperar: ambos quedan resueltos y no aparece error", async ({
+  page,
+  request,
+}) => {
+  await sembrarDos(request, "com/carrera.md");
+  await abrir(page, "com/carrera.md");
+  await abrirPanel(page);
+  await expect(page.getByTestId("comentario")).toHaveCount(2);
+
+  await page.locator(".cm-comentario", { hasText: EXACTO }).click();
+  await page.getByTestId("hilo").getByRole("button", { name: "Resolver", exact: true }).click();
+  await page.locator(".cm-comentario", { hasText: "Otra frase aquí." }).click();
+  await page.getByTestId("hilo").getByRole("button", { name: "Resolver", exact: true }).click();
+
+  // El aviso de carga de cada botón desaparece cuando el servidor responde: esperarlo deja el commit terminado antes de limpiar.
+  await expect(page.locator("[aria-busy='true']")).toHaveCount(0);
+  const archivo = join(vault(), "com/carrera.md.meta", "comments.json");
+  await expect
+    .poll(async () => {
+      const datos = JSON.parse(await readFile(archivo, "utf8")) as { comments: { status: string }[] };
+      return datos.comments.map((c) => c.status);
+    })
+    .toEqual(["resolved", "resolved"]);
+  await expect(page.getByText("Resueltos (2)")).toBeVisible();
+  await expect(page.getByText(/No pude cambiar el comentario/)).toHaveCount(0);
 });
 
 test("Aplicar en una sugerencia cambia el texto de la nota", async ({ page, request }) => {

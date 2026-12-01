@@ -51,6 +51,11 @@ const TEXTO_GUARDADO: Record<Guardado, string> = {
   error: "No se pudo guardar",
 };
 
+function quitarUna(ids: readonly string[], id: string): readonly string[] {
+  const indice = ids.indexOf(id);
+  return indice < 0 ? ids : [...ids.slice(0, indice), ...ids.slice(indice + 1)];
+}
+
 type NotaVistaProps = {
   path: string;
   alAvisar: (aviso: Aviso) => void;
@@ -86,6 +91,8 @@ export function NotaVista({
   const registroDibujos = useRef<Registro>(new Map());
   const [ajustesAbierto, setAjustesAbierto] = useState(false);
   const [uso, setUso] = useState<{ entrada: number | null; salida: number | null } | null>(null);
+  const [enVuelo, setEnVuelo] = useState<readonly string[]>([]);
+  const colaComentarios = useRef<Promise<unknown>>(Promise.resolve());
 
   const titulo = noteTitle(path);
   const { carga, guardado, mensajeError, comentarios, setComentarios, dibujos, setDibujos, modo: modoNota, alCambiar, guardarAhora, refrescar } = useNota({
@@ -180,19 +187,31 @@ export function NotaVista({
     alAbrirPanel();
   }
 
+  // Una operación de comentario a la vez: el servidor rechaza la segunda con turn_in_progress.
+  function encolarComentario<T>(id: string, operacion: () => Promise<T>): Promise<T> {
+    setEnVuelo((actuales) => [...actuales, id]);
+    const resultado = colaComentarios.current.then(operacion);
+    colaComentarios.current = resultado
+      .catch(() => undefined)
+      .then(() => setEnVuelo((actuales) => quitarUna(actuales, id)));
+    return resultado;
+  }
+
   async function responder(id: string, cuerpo: string, pedirIa: boolean): Promise<boolean> {
     if (!pedirIa) {
-      try {
-        const actualizado = await replyComment(path, id, cuerpo);
-        setComentarios((actuales) => actuales.map((c) => (c.id === id ? { ...c, thread: actualizado.thread } : c)));
-        return true;
-      } catch (error) {
-        alAvisar({
-          texto: error instanceof ApiError ? error.message : "No pude guardar tu respuesta. Vuelve a intentarlo.",
-          tipo: "error",
-        });
-        return false;
-      }
+      return encolarComentario(id, async () => {
+        try {
+          const actualizado = await replyComment(path, id, cuerpo);
+          setComentarios((actuales) => actuales.map((c) => (c.id === id ? { ...c, thread: actualizado.thread } : c)));
+          return true;
+        } catch (error) {
+          alAvisar({
+            texto: error instanceof ApiError ? error.message : "No pude guardar tu respuesta. Vuelve a intentarlo.",
+            tipo: "error",
+          });
+          return false;
+        }
+      });
     }
     const propio = { author: "Tú", body: cuerpo, at: new Date().toISOString() };
     setComentarios((actuales) => actuales.map((c) => (c.id === id ? { ...c, thread: [...c.thread, propio] } : c)));
@@ -204,24 +223,28 @@ export function NotaVista({
     void turno.lanzar(applyUrl(path, id), {}, "apply");
   }
 
-  async function cambiarEstado(id: string, accion: "resolver" | "reabrir") {
-    const previos = comentarios;
-    const siguiente = accion === "resolver" ? "resolved" : "open";
-    setComentarios((actuales) => actuales.map((c) => (c.id === id ? { ...c, status: siguiente } : c)));
-    try {
-      if (accion === "resolver") await resolveComment(path, id);
-      else {
-        await reopenComment(path, id);
-        await refrescar();
+  function cambiarEstado(id: string, accion: "resolver" | "reabrir"): Promise<void> {
+    const previo = comentarios.find((c) => c.id === id)?.status;
+    if (previo === undefined) return Promise.resolve();
+    const ponerEstado = (status: NonNullable<typeof previo>) =>
+      setComentarios((actuales) => actuales.map((c) => (c.id === id ? { ...c, status } : c)));
+    ponerEstado(accion === "resolver" ? "resolved" : "open");
+    return encolarComentario(id, async () => {
+      try {
+        if (accion === "resolver") await resolveComment(path, id);
+        else {
+          const actualizado = await reopenComment(path, id);
+          setComentarios((actuales) => actuales.map((c) => (c.id === id ? { ...c, ...actualizado } : c)));
+        }
+        alAvisar({ texto: accion === "resolver" ? "Resolviste el comentario." : "Reabriste el comentario.", tipo: "listo" });
+      } catch (error) {
+        ponerEstado(previo);
+        alAvisar({
+          texto: error instanceof ApiError ? error.message : "No pude cambiar el comentario. Vuelve a intentarlo.",
+          tipo: "error",
+        });
       }
-      alAvisar({ texto: accion === "resolver" ? "Resolviste el comentario." : "Reabriste el comentario.", tipo: "listo" });
-    } catch (error) {
-      setComentarios(previos);
-      alAvisar({
-        texto: error instanceof ApiError ? error.message : "No pude cambiar el comentario. Vuelve a intentarlo.",
-        tipo: "error",
-      });
-    }
+    });
   }
 
   function abrirDialogo(cual: "renombrar" | "borrar") {
@@ -393,6 +416,7 @@ export function NotaVista({
               seleccionado={seleccionado}
               modo={modoNota}
               turno={turno.estado}
+              enVuelo={enVuelo}
               mensajesChat={mensajesChat}
               alSeleccionar={elegirDesdePanel}
               alResolver={(id) => void cambiarEstado(id, "resolver")}

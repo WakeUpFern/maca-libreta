@@ -11,6 +11,7 @@ type HiloComentarioProps = {
   comentario: ComentarioVista;
   abierto: boolean;
   ocupado: boolean;
+  enVuelo: boolean;
   alAbrir: () => void;
   alResolver: () => void;
   alReabrir: () => void;
@@ -29,6 +30,7 @@ export function HiloComentario({
   comentario,
   abierto,
   ocupado,
+  enVuelo,
   alAbrir,
   alResolver,
   alReabrir,
@@ -94,6 +96,7 @@ export function HiloComentario({
               <Boton
                 variante="texto"
                 disabled={ocupado}
+                cargando={enVuelo}
                 icono={<RotateCcw size={15} strokeWidth={1.75} aria-hidden="true" />}
                 onClick={alReabrir}
               >
@@ -110,7 +113,12 @@ export function HiloComentario({
                 disabled={ocupado}
               />
               <div className="hilo-acciones">
-                <Boton variante="contorno" disabled={ocupado || borrador.trim() === ""} onClick={() => void responder(false)}>
+                <Boton
+                  variante="contorno"
+                  disabled={ocupado || borrador.trim() === ""}
+                  cargando={enVuelo}
+                  onClick={() => void responder(false)}
+                >
                   Responder
                 </Boton>
                 <Boton variante="contorno" disabled={ocupado || borrador.trim() === ""} onClick={() => void responder(true)}>
@@ -129,6 +137,7 @@ export function HiloComentario({
                 <Boton
                   variante="texto"
                   disabled={ocupado}
+                  cargando={enVuelo}
                   icono={<Check size={15} strokeWidth={2} aria-hidden="true" />}
                   onClick={alResolver}
                 >

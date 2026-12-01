@@ -1,6 +1,6 @@
 # 020 — Parámetros de generación y razonamiento
 
-**Estado:** pendiente
+**Estado:** aprobado
 **Modelo asignado:** sonnet (toca el ejecutor del agente `turn.ts` y el contrato de eventos; varias piezas conectadas)
 **Historial:** —
 
@@ -43,3 +43,9 @@ Que cada turno mande a su modelo los parámetros guardados en `config.json` (tem
 - Rutas API: `PUT /api/config` ya valida con `AppConfig` y aplica al momento; no hace falta cambiarla. Si una prueba de `tests/api/` falla por el nuevo default, arréglala ahí y dilo.
 - `reasoning_effort` u otros dialectos de razonamiento. Ollama queda sin razonamiento.
 - `.env` y `.env.example`: los parámetros no son secretos y no van ahí.
+
+## Reporte y revisión
+
+- worker-sonnet: PASS, rama `task/020-generacion-modelo` @ 7d7d937; 312 pruebas, typecheck limpio. Agregó `generation: {}` a `defaultConfig` en `notes-repo.ts` (necesario para typecheck).
+- Líder: diff revisado contra §12.5; pruebas corridas de nuevo en la rama. Aprobado. (El agente `pstack:thermo-nuclear-review-subagent` no está disponible en esta sesión; revisión solo del líder.)
+- Nota de entorno: sin identidad global de git, `note-view.test.ts` falla con "Author identity unknown"; correr con `GIT_AUTHOR_*`/`GIT_COMMITTER_*`.

@@ -1,6 +1,6 @@
 # 004 — Operaciones de edición
 
-**Estado:** aprobado
+**Estado:** integrado (8e85807)
 **Modelo asignado:** haiku
 **Historial:** —
 

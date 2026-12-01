@@ -1,6 +1,6 @@
 # 022 — Comandos de formato Markdown
 
-**Estado:** aprobado
+**Estado:** integrado (4ce226c)
 **Modelo asignado:** haiku
 **Historial:** —
 

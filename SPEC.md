@@ -63,7 +63,6 @@ src/
     comments-store.ts      # leer/escribir comments.json
     drawings-store.ts      # leer/escribir drawings.json y .svg
     svg-sanitize.ts        # DOMPurify perfil SVG + allowlist propia
-    config.ts              # .notes-app/config.json y settings.json
     providers.ts           # registro de proveedores (AI SDK)
     agent/
       tools.ts             # definiciones de herramientas (sección 7)
@@ -72,6 +71,7 @@ src/
       events.ts            # esquemas Zod de los eventos; sin dependencias del AI SDK, para el cliente
   app/
     api/...                # handlers delgados: validan con Zod y llaman a core
+  server/                  # contexto (vault, config), HTTP, SSE, modelo simulado de pruebas
     (ui)/...               # páginas y componentes
   lib/                     # utilidades del cliente
 tests/
@@ -653,6 +653,17 @@ Modelo efectivo de un turno = `settings.model ?? config.defaultModel`. El select
 - El costo se controla con el contador de tokens, proveedores baratos o gratuitos compatibles con OpenAI y Ollama local.
 
 **Pendiente:** elegir proveedor por defecto (NIM gratuito, créditos de DeepSeek o Qwen, agente en Google Colab, etc.). Se investiga en otro hilo; no cambia esta especificación porque todos entran como `openai-compatible` u `ollama`.
+
+### 12.4 Variables de entorno
+
+| Variable | Uso |
+| --- | --- |
+| `MACA_VAULT_DIR` | Carpeta del vault (default `~/maca-notas`; en Docker `/vault`) |
+| `MACA_USER_NAME`, `MACA_USER_EMAIL` | Autor de los commits del usuario si `config.json` no existe aún (default `Maca <maca@maca.local>`) |
+| `MACA_TEST_MODEL=mock` | Solo pruebas: reemplaza cualquier modelo por uno simulado determinista. Nunca en producción |
+| `*_API_KEY` | Keys de proveedores, nombradas en `config.providers[].apiKeyEnv` |
+
+`PUT /api/config` aplica `providers` y `defaultModel` al momento; `user` y `autosaveCommitSeconds` aplican al reiniciar.
 
 ## 13. Seguridad y secretos
 

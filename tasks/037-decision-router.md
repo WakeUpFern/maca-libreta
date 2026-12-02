@@ -1,0 +1,62 @@
+# 037 — `DecisionRouter`: clientes de Laya y Jev
+
+**Estado:** pendiente
+**Modelo asignado:** sonnet (dos clientes detrás de una interfaz, con validación y fallos)
+**Historial:** —
+**Plan:** `docs/plan-buddy.md`, meta 3, supuestos S22 y S23
+
+## Objetivo
+
+Una interfaz única para preguntar al router si Maca interviene y cómo, con implementaciones para Laya y Jev intercambiables por configuración y «callar» como respuesta ante cualquier fallo o duda.
+
+## Contexto
+
+- `docs/router/laya-spike.md` (035): esquemas exactos de petición y respuesta
+- `src/core/rate-limit.ts` (estilo de `fetch` inyectable), `src/core/log.ts` (`redact`)
+- `src/core/schemas.ts` (`AppConfig`)
+
+## Interfaz exacta
+
+`src/core/router/` (nuevo):
+
+```ts
+// types.ts
+export const BuddyHow = z.enum(["explicar", "cuestionar", "dibujar", "sugerir", "callar"]);
+export type RouterInput = { diff: string; persona: string; memoria: string; notePath: string };
+export type RouterDecision = {
+  intervene: boolean;
+  how: z.infer<typeof BuddyHow>;
+  confidence: number;          // probabilidad de intervenir
+  route: "auto" | "review";
+  reason: string;              // corto, en español, para mostrar en depuración
+  raw?: unknown;               // respuesta original, sin secretos
+};
+export interface DecisionRouter { readonly name: string; decide(input: RouterInput, signal?: AbortSignal): Promise<RouterDecision> }
+
+// questions.ts — las preguntas del spike, en un solo lugar
+export function buddyQuestions(): Record<string, unknown>;
+export function buildState(input: RouterInput, maxChars?: number): string; // diff recortado + índices, máx. 6000 caracteres por defecto
+
+// laya.ts / jev.ts
+export function layaRouter(opts: { url: string; apiKey?: string; fetch?: typeof fetch; timeoutMs?: number }): DecisionRouter;
+export function jevRouter(opts: { url: string; apiKey: string; fetch?: typeof fetch; timeoutMs?: number }): DecisionRouter;
+
+// index.ts
+export function routerFromConfig(config: AppConfig, env: NodeJS.ProcessEnv): DecisionRouter | null; // null si está apagado
+export const SILENT: (reason: string) => RouterDecision;
+```
+
+- Respuesta validada con Zod. Respuesta inválida, error de red, `timeoutMs` (default 3000) vencido, `abstain` o `route: "review"` → `intervene: false`, `how: "callar"`, con `reason` que lo explique.
+- `intervene` es true solo si la probabilidad de `intervenir` ≥ `threshold` (config, default 0.7) **y** `route` es `auto` **y** `como` no es `callar`.
+- La API key nunca sale en logs (`redact`).
+- `AppConfig` suma `router: { kind: "off" | "laya" | "jev" (default "off"), threshold: number (0.5–0.99, default 0.7), timeoutMs?: number }`. URL y key salen del entorno (`MACA_ROUTER_URL`, `MACA_ROUTER_KEY`), nunca del config.
+
+## Criterios de aceptación
+
+`tests/core/router/*.test.ts` con `fetch` falso: respuesta típica de Laya y de Jev → decisión correcta; umbral; `abstain`; `review`; JSON inválido; 500; tiempo vencido; `buildState` recorta y conserva el inicio del diff; la key no aparece en el log.
+`SPEC.md` suma §16 «Router del buddy».
+`pnpm typecheck` y `pnpm test` en verde.
+
+## Fuera de alcance
+
+- Cuándo se llama (038), registro de resultados (039), interfaz (040).

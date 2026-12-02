@@ -814,3 +814,22 @@ Orden propuesto. El núcleo va primero y en serie (regla de `CLAUDE.md`); la int
 | 023 | UI: barra de formato, atajos, títulos con tamaño en el editor y `<u>` en la vista previa | Sonnet | 022 | 021 |
 
 La interfaz (011–015) sigue `docs/diseno/guia-febacode.md`.
+
+**Iteración buddy (propuesta 2026-12-01, pendiente de aprobar).** Tono, carpetas con memoria y router de decisiones con Laya. Plan, supuestos S18–S26 y riesgos en `docs/plan-buddy.md`; los supuestos pasan a §1 cuando Fernando los confirme.
+
+| # | Ticket | Modelo inicial | Depende de | Paralelo con |
+| --- | --- | --- | --- | --- |
+| 027 | Mover los prompts a archivos `.md` sin cambiar el texto | Haiku | — | 030, 032, 035 |
+| 028 | Reescribir el comportamiento y set de evaluación de tono | Opus (redacción y criterio) | 027 | 036, 037 |
+| 029 | Acción única `think` («Pensar conmigo») | Sonnet | 028 | 033 |
+| 030 | `context-files.ts`: contexto heredado con tope | Haiku | — | 027, 032, 035 |
+| 031 | Inyectar el contexto en el turno y evento `context.loaded` | Sonnet | 027, 030 | 036, 037 |
+| 032 | Formato de memoria y operaciones ADD/UPDATE/DELETE | Haiku | — | 027, 030, 035 |
+| 033 | Consolidador de memoria con commit `maca: memoria` | Opus (flujo de commits) | 031, 032 | 029 |
+| 034 | UI: contexto de carpeta y memoria | Sonnet | 031, 033 | 038 |
+| 035 | Spike de Laya y Jev | Sonnet | — | 027, 030, 032 |
+| 036 | Servicio `laya` en Docker Compose (perfil `buddy`) | Haiku | 035 | 028, 031, 037 |
+| 037 | `DecisionRouter` con clientes Laya y Jev | Sonnet | 035 | 028, 031, 036 |
+| 038 | Disparo por diff: autosave → router → turno `think` | Opus (transversal) | 029, 031, 037 | 034 |
+| 039 | Registro de decisiones y exportación para `fit` | Sonnet | 038 | 040 |
+| 040 | UI de la proactividad | Sonnet | 038 | 039 |

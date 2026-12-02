@@ -12,3 +12,27 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     restart: unless-stopped
+
+  # Router de decisiones del buddy (opcional). Solo arranca con: docker compose --profile buddy up -d
+  # Sin ports publicados: solo lo alcanza el servicio maca dentro de la red de Compose.
+  laya:
+    build: ./docker/laya
+    image: maca-laya:local
+    profiles: ["buddy"]
+    environment:
+      LAYA_API_KEY: ${LAYA_API_KEY:-}
+      LAYA_MODELS: multilingual
+      LAYA_DEFAULT_MODEL: multilingual
+      LAYA_PRELOAD: "1"
+    volumes:
+      - laya-cache:/hf
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=5).status == 200 else 1)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
+    restart: unless-stopped
+
+volumes:
+  laya-cache:

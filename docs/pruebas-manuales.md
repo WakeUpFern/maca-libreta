@@ -48,3 +48,26 @@ Cada paso tiene un resultado esperado. Anota cuáles fallan.
 AC10 pasa si los pasos 1 a 7 dan el resultado esperado con Ollama sin editar código ni cambiar de rama. Los modelos pequeños pueden no llamar bien a las herramientas: si un paso falla porque el modelo no produjo una llamada válida (y la app lo manejó con un aviso, sin tocar la nota), repite con un modelo más grande antes de dar el criterio por fallido.
 
 Registra el resultado con modelo, versión de Ollama, fecha y los pasos que fallaron.
+
+## Laya en el perfil buddy (ticket 036)
+
+Criterio: el servicio `laya` levanta con su perfil, responde su ruta de salud desde la red de Compose y no publica puerto al host.
+
+### Pasos
+
+1. En `.env` pon `LAYA_API_KEY` con una clave de prueba, `MACA_ROUTER_URL=http://laya:8000` y `MACA_ROUTER_KEY` con la misma clave.
+2. Levanta el perfil: `docker compose --profile buddy up -d --build`. Esperado: `laya` se construye y arranca; la primera vez descarga unos 650 MB de pesos al volumen `laya-cache`.
+3. Espera a que el healthcheck esté sano: `docker compose --profile buddy ps laya`. Esperado: estado `healthy` (puede tardar 2 minutos).
+4. Desde el contenedor `maca` pide la ruta de salud. La imagen `node:22-bookworm-slim` no trae `curl`, así que usa Node:
+
+   ```sh
+   docker compose --profile buddy exec maca node -e "fetch('http://laya:8000/health').then(r => r.text()).then(console.log)"
+   ```
+
+   Esperado: imprime `{"status":"ok"}`.
+5. Comprueba que no hay puerto publicado: `docker compose --profile buddy ps laya`. Esperado: la columna de puertos está vacía. Desde el host, `curl -s http://127.0.0.1:8000/health` debe fallar.
+6. Sin perfil: `docker compose down && docker compose up -d`. Esperado: `docker compose ps` no lista `laya`.
+
+### Criterio de aprobación
+
+AC pasa si los pasos 2 a 6 dan el resultado esperado. Registra la fecha y los pasos que fallaron.

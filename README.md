@@ -74,6 +74,20 @@ Para usar un modelo local, Ollama debe escuchar en una dirección que el contene
 
 En el host, arranca Ollama con `OLLAMA_HOST=0.0.0.0 ollama serve`, o configura la misma variable en el servicio de Ollama.
 
+## Maca proactiva (opcional)
+
+Maca puede intervenir sola cuando guardas un cambio, a través de un router de decisiones. El router corre en un contenedor aparte, `laya`, que solo se levanta con su perfil:
+
+```sh
+# En .env: LAYA_API_KEY=<una clave cualquiera>, MACA_ROUTER=laya, MACA_ROUTER_URL=http://laya:8000 y MACA_ROUTER_KEY=<la misma clave>
+docker compose --profile buddy up -d --build
+```
+
+- Descarga: unos 1.8 GB de imagen y unos 650 MB de pesos de Hugging Face en el primer arranque (volumen `laya-cache`).
+- RAM esperada: unos 1.6 GiB en CPU, medidos con el modelo `multilingual`.
+- El puerto de `laya` no se publica al host. Solo `maca` lo alcanza en `http://laya:8000`.
+- Sin el perfil, `docker compose up` no construye ni arranca `laya`, y Maca se queda callada.
+
 ## Desarrollo sin Docker
 
 Requisitos: Node 22 y pnpm 10.

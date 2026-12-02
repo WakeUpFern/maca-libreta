@@ -1,6 +1,6 @@
 # 040 — Interfaz de la proactividad
 
-**Estado:** pendiente
+**Estado:** aprobado
 **Modelo asignado:** sonnet
 **Historial:** —
 **Plan:** `docs/plan-buddy.md`, meta 3, supuesto S21

@@ -57,10 +57,11 @@ function accion(nombre: TurnAction): string {
   return texto;
 }
 
-/** Base común + bloque del modo + instrucciones de la nota (§8.1–§8.4). "apply" edita, así que usa el bloque de escribir. */
+/** Base común + bloque del modo + instrucciones de la nota (§8.1–§8.4). "apply" edita, así que usa el bloque de escribir. El hueco {perfil} de la base queda vacío hasta el ticket 031. */
 export function systemPrompt(mode: ToolMode, instructions: string): string {
   const comportamiento = cargarComportamiento();
-  const parts = [comportamiento.base, mode === "comment" ? comportamiento.comentar : comportamiento.escribir];
+  const base = rellenar(comportamiento.base, { perfil: "" }).trimEnd();
+  const parts = [base, mode === "comment" ? comportamiento.comentar : comportamiento.escribir];
   if (mode !== "apply") parts.push(DRAWING_GUIDE);
   if (instructions.trim() !== "") {
     parts.push(rellenar(comportamiento.instruccionesNota, { instrucciones: instructions }));

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { cargarComportamiento } from "../../../src/core/agent/comportamiento";
 import type { TurnInput } from "../../../src/core/agent/events";
 import { DRAWING_EXAMPLES, DRAWING_GUIDE, actionMessage, systemPrompt } from "../../../src/core/agent/prompts";
 import { checkLayout } from "../../../src/core/svg-layout";
@@ -46,6 +47,35 @@ describe("systemPrompt", () => {
   });
 });
 
+describe("comportamiento", () => {
+  const prompts = (["comment", "write", "apply"] as const).map((mode) => systemPrompt(mode, ""));
+
+  it("ya no ordena preguntar antes de responder", () => {
+    expect(cargarComportamiento().base).not.toContain("Pregunta antes de responder");
+  });
+
+  it("define los callouts Concepto y Por qué importa", () => {
+    for (const prompt of prompts) {
+      expect(prompt).toContain("**Concepto:**");
+      expect(prompt).toContain("**Por qué importa:**");
+    }
+  });
+
+  it("permite callar sin llamar herramientas ni escribir relleno", () => {
+    for (const prompt of prompts) {
+      expect(prompt).toContain("Callar es válido. Si no tienes nada que aporte, no llames herramientas y termina sin escribir nada.");
+    }
+  });
+
+  it("el hueco {perfil} está en la base y queda vacío en el prompt armado", () => {
+    expect(cargarComportamiento().base).toContain("{perfil}");
+    for (const prompt of prompts) {
+      expect(prompt).not.toContain("{perfil}");
+      expect(prompt).not.toMatch(/\n{3,}/);
+    }
+  });
+});
+
 describe("actionMessage", () => {
   const content = "uno dos tres. Aquí hay contexto único: dos tres. fin";
 
@@ -54,7 +84,7 @@ describe("actionMessage", () => {
       { action: "explain", path: "n.md", selection: { text: "fin", range: { from: content.length - 3, to: content.length } } },
       { content, comments: [] },
     );
-    expect(message).toBe("Explica este pasaje:\n\n<seleccion>\nfin\n</seleccion>");
+    expect(message).toMatch(/^La persona quiere entender este pasaje\. .+\n\n<seleccion>\nfin\n<\/seleccion>$/);
   });
 
   it("una selección repetida lleva el contexto de la ocurrencia elegida", () => {

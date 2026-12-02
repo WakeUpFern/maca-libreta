@@ -43,15 +43,17 @@ export function parseAcciones(md: string): Record<string, string> {
   return acciones;
 }
 
-/** Lee los textos de comportamiento una vez y los cachea. Falla al arrancar si falta una acción. */
+/** Lee los textos de comportamiento una vez y los cachea. Falla al arrancar si falta una acción o el hueco {perfil} de la base. */
 export function cargarComportamiento(): Comportamiento {
   if (cache !== undefined) return cache;
   const acciones = parseAcciones(leer("acciones.md"));
   for (const nombre of TurnAction.options) {
     if (!(nombre in acciones)) throw new Error(`acciones.md no tiene la sección ## ${nombre}`);
   }
+  const base = leer("base.md");
+  if (!base.includes("{perfil}")) throw new Error("base.md no tiene el hueco {perfil}");
   cache = {
-    base: leer("base.md"),
+    base,
     comentar: leer("comentar.md"),
     escribir: leer("escribir.md"),
     dibujo: leer("dibujo.md"),

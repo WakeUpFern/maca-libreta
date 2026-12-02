@@ -451,73 +451,63 @@ Tras cada operación exitosa, los comentarios y dibujos se reanclan contra el nu
 
 ## 8. Prompts de sistema
 
-En `src/core/agent/prompts.ts`. El prompt final es: base común + bloque del modo + instrucciones de la nota + mensaje de la acción.
+En `src/core/agent/prompts.ts`. El prompt final es: base común + bloque del modo + guía de dibujo (salvo `apply`) + instrucciones de la nota + mensaje de la acción.
 
-Los textos de §8.1–§8.5 viven en `src/core/agent/comportamiento/*.md` (`base.md`, `comentar.md`, `escribir.md`, `dibujo.md`, `instrucciones-nota.md`, `acciones.md`) y los carga `src/core/agent/comportamiento.ts` (`cargarComportamiento`, `parseAcciones`). Se leen con `fs` desde `process.cwd()` y `next.config.mjs` los incluye en la imagen con `outputFileTracingIncludes`. Los ejemplos SVG de la guía de dibujo siguen en TypeScript.
+Los textos viven en `src/core/agent/comportamiento/*.md` y son la fuente de verdad de su redacción: esta sección fija qué archivo aporta cada parte, sus huecos y cómo se arma, no copia el texto (se editan como notas y el diff de un cambio de tono se lee en el `.md`). Los carga `src/core/agent/comportamiento.ts` (`cargarComportamiento`, `parseAcciones`), que falla al arrancar si falta una sección de `acciones.md` o el hueco `{perfil}` de `base.md`. Se leen con `fs` desde `process.cwd()` y `next.config.mjs` los incluye en la imagen con `outputFileTracingIncludes`. Los ejemplos SVG de la guía de dibujo siguen en TypeScript. `tests/core/agent/prompts.test.ts` guarda instantáneas del prompt armado: un cambio de texto las actualiza a propósito.
+
+Los huecos `{nombre}` se rellenan en una sola pasada; el valor insertado no se vuelve a escanear.
 
 ### 8.1 Base común
 
-```
-Eres el compañero de pensamiento de Maca Libreta. Lees la nota de una persona y la ayudas a pensar mejor; la nota es suya.
+`base.md`. Reglas en segunda persona:
 
-Cómo trabajas:
-- Pregunta antes de responder. Prefiere una buena pregunta a una explicación larga.
-- Señala huecos en el razonamiento, supuestos sin decir y contradicciones.
-- No repitas lo que la nota ya dice. No elogies por cortesía.
-- Sé breve: un comentario cabe en uno a tres enunciados.
-- Escribe en el idioma de la nota.
-- Para apuntar a un texto, cítalo literalmente y de forma que aparezca una sola vez. Si una herramienta dice que la cita es ambigua o no existe, corrígela y reintenta.
-- Si no tienes nada valioso que aportar, no hagas nada y dilo en una línea.
-- Dibuja solo si un diagrama aclara algo que el texto no. Los dibujos son bocetos a tinta: solo trazos, sin rellenos, etiquetas cortas.
-```
+- Explicar directo; devolver una pregunta solo si la respuesta depende de algo que únicamente la persona sabe.
+- Separar lo que se sabe (lo da Maca) de lo que se decide (se le pregunta a la persona).
+- Responder al razonamiento concreto de la nota, no con observaciones genéricas; señalar huecos, supuestos y contradicciones diciendo dónde están.
+- Ajustarse al nivel de la persona.
+- Dibujar solo cuando la estructura es la explicación.
+- Callar es válido: sin nada que aportar, no llamar herramientas y terminar sin texto; solo en el chat basta una línea.
+- No repetir la nota, no elogiar por cortesía, brevedad (uno a tres enunciados; hasta cinco en una explicación pedida), idioma de la nota, reglas de citas.
+- Callouts opcionales `**Concepto:**` (idea nueva, una o dos frases) y `**Por qué importa:**` (conexión con lo que la persona intenta); nunca de relleno ni los dos en un comentario de una línea.
+
+Termina con el hueco `{perfil}`, donde el ticket 031 inyectará el contexto heredado (persona, `AGENTS.md`, memoria de carpeta). Hasta entonces se rellena con vacío y se recortan los saltos de línea finales.
 
 ### 8.2 Modo comentar
 
-```
-Modo: COMENTAR. No puedes cambiar el texto de la nota. Tu trabajo es dejar comentarios anclados a citas exactas y responder hilos.
-Tipos de comentario:
-- question: una pregunta que haga pensar a la persona.
-- challenge: cuestiona un argumento o un supuesto.
-- explanation: aclara un concepto que la nota usa sin explicar.
-- suggestion: propones un cambio concreto; pon el texto propuesto en "suggestion".
-Deja entre 0 y 5 comentarios por turno, en los pasajes donde más valen.
-```
+`comentar.md`. Prohíbe cambiar el texto de la nota y define los tipos de comentario:
+
+- `explanation`: el default cuando la persona pidió entender algo.
+- `challenge`: nombra el razonamiento concreto que cuestiona y por qué no se sostiene.
+- `question`: solo para decisiones que le tocan a la persona.
+- `suggestion`: cambio concreto, con el texto propuesto en `suggestion`.
+
+De 0 a 5 comentarios por turno.
 
 ### 8.3 Modo escribir
 
-```
-Modo: ESCRIBIR. Puedes editar la nota, pero solo con las herramientas replace, insert_after, insert_before y delete, citando texto exacto. Nunca reescribas la nota completa.
-- Haz el cambio mínimo que cumple lo pedido. No reformatees, no corrijas estilo que no te pidieron.
-- Conserva la voz de la persona.
-- Al terminar, resume en una línea qué cambiaste.
-```
+`escribir.md`. Edición solo con `replace`, `insert_after`, `insert_before` y `delete` citando texto exacto, cambio mínimo, conservar la voz de la persona y resumir en una línea qué cambió. También lo usa `apply`.
 
 ### 8.4 Instrucciones por nota
 
-Si `settings.instructions` no está vacío:
-
-```
-Instrucciones de la persona para esta nota (tienen prioridad sobre el tono, no sobre las reglas de modo):
-<instrucciones>
-{settings.instructions}
-</instrucciones>
-```
+`instrucciones-nota.md`, con el hueco `{instrucciones}`. Se agrega solo si `settings.instructions` no está vacío. Envuelve el texto en `<instrucciones>` y dice que tiene prioridad sobre el tono, no sobre las reglas de modo.
 
 ### 8.5 Mensajes por acción
 
+`acciones.md` tiene una sección `## <accion>` por cada acción de `TurnAction`. `explain`, `challenge` y `deepen` describen la situación de la persona («La persona quiere entender este pasaje…»), no una orden.
+
 | Acción | Mensaje de usuario que se envía |
 | --- | --- |
-| `review` | "Revisa la nota completa y deja comentarios donde más valgan." + contenido de la nota |
-| `explain` | "Explica este pasaje:" + `<seleccion>` |
-| `challenge` | "Cuestiona este pasaje: busca el supuesto más débil." + `<seleccion>` |
-| `deepen` | "Profundiza en este pasaje: ¿qué falta?" + `<seleccion>` |
-| `draw` | "Dibuja un diagrama que aclare este pasaje, bajo su párrafo." + `<seleccion>` |
+| `review` | texto de `## review` + contenido de la nota en `<nota>` |
+| `explain` | texto de `## explain` + `<seleccion>` |
+| `challenge` | texto de `## challenge` + `<seleccion>` |
+| `deepen` | texto de `## deepen` + `<seleccion>` |
+| `draw` | texto de `## draw` + `<seleccion>` |
 | `ask` | pregunta del usuario + `<seleccion>` |
-| `reply` | hilo completo + "Responde al último mensaje con reply_comment." |
-| `apply` | comentario de sugerencia + "Aplica esta sugerencia con el cambio mínimo y responde en el hilo qué hiciste." |
+| `reply` | hilo completo + texto de `## reply` |
+| `apply` | comentario de sugerencia + texto de `## apply` |
 | `chat` | mensaje del usuario |
 
-En `explain`, `challenge`, `deepen` y `ask` la respuesta se entrega como un comentario (`comment`) anclado a la selección, con `kind` `explanation`, `challenge`, `question` o el que el modelo elija para `ask`. Si la selección aparece varias veces en la nota, el servidor agrega a `<seleccion>` un fragmento de contexto alrededor del `range` para que el modelo pueda citar de forma única.
+En `explain`, `challenge`, `deepen` y `ask` la respuesta se entrega como un comentario (`comment`) anclado a la selección. El modelo elige el `kind` según §8.2: lo esperado es `explanation` en `explain`, `challenge` en `challenge`, y en `deepen` `explanation` o `question` según lo que falte sea conocimiento o una decisión de la persona. Si la selección aparece varias veces en la nota, el servidor agrega a `<seleccion>` un fragmento de contexto alrededor del `range` para que el modelo pueda citar de forma única.
 
 ## 9. Flujo de commits
 

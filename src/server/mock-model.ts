@@ -46,6 +46,11 @@ async function scriptFor(repo: NotesRepo, input: TurnInput): Promise<Call[]> {
       ];
       return [{ tool: "comment", input: { quote, kind, body: "Comentario de prueba del modelo simulado." } }];
     }
+    case "think":
+      return [
+        { tool: "comment", input: { quote, kind: "explanation", body: "Comentario de prueba del modelo simulado." } },
+        { tool: "draw", input: { quote, title: "Boceto de prueba", svg: SVG } },
+      ];
     case "draw":
       return [{ tool: "draw", input: { quote, title: "Boceto de prueba", svg: SVG } }];
     case "chat":

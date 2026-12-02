@@ -246,6 +246,9 @@ const Selection = z.object({
   range: Range,
 });
 
+export const ThinkHint = z.enum(["explicar", "cuestionar", "dibujar", "sugerir"]);
+export type ThinkHint = z.infer<typeof ThinkHint>;
+
 export const TurnRequest = z.discriminatedUnion("action", [
   z.object({ action: z.literal("review"), path: NotePath }),
   z.object({
@@ -260,6 +263,7 @@ export const TurnRequest = z.discriminatedUnion("action", [
     question: z.string().min(1).max(4000),
   }),
   z.object({ action: z.literal("chat"), path: NotePath, message: z.string().min(1).max(20_000) }),
+  z.object({ action: z.literal("think"), path: NotePath, selection: Selection.optional(), hint: ThinkHint.optional() }),
 ]);
 export type TurnRequest = z.infer<typeof TurnRequest>;
 

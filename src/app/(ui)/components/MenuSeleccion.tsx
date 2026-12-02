@@ -1,19 +1,12 @@
 "use client";
 
-import { Layers, Lightbulb, MessageCircleQuestionMark, PenTool, Scale } from "lucide-react";
+import { MessageCircleQuestionMark, Sparkles } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { Boton } from "./Boton";
 import { Campo } from "./Campo";
 import type { SeleccionEditor } from "./Editor";
 
-export type AccionSeleccion = "explain" | "challenge" | "deepen" | "draw";
-
-const ACCIONES: { accion: AccionSeleccion; etiqueta: string; icono: typeof Lightbulb }[] = [
-  { accion: "explain", etiqueta: "Explicar", icono: Lightbulb },
-  { accion: "challenge", etiqueta: "Cuestionar", icono: Scale },
-  { accion: "deepen", etiqueta: "Profundizar", icono: Layers },
-  { accion: "draw", etiqueta: "Dibujar", icono: PenTool },
-];
+export type AccionSeleccion = "think";
 
 const ANCHO_MENU = 540;
 
@@ -69,24 +62,21 @@ export function MenuSeleccion({ seleccion, ocupado, alAccion, alPreguntar }: Men
         </form>
       ) : (
         <>
-          {ACCIONES.map(({ accion, etiqueta, icono: Icono }) => (
-            <Boton
-              key={accion}
-              variante="texto"
-              disabled={ocupado}
-              icono={<Icono size={15} strokeWidth={1.75} aria-hidden="true" />}
-              onClick={() => alAccion(accion, seleccion)}
-            >
-              {etiqueta}
-            </Boton>
-          ))}
+          <Boton
+            variante="texto"
+            disabled={ocupado}
+            icono={<Sparkles size={15} strokeWidth={1.75} aria-hidden="true" />}
+            onClick={() => alAccion("think", seleccion)}
+          >
+            Pensar conmigo
+          </Boton>
           <Boton
             variante="texto"
             disabled={ocupado}
             icono={<MessageCircleQuestionMark size={15} strokeWidth={1.75} aria-hidden="true" />}
             onClick={() => setPreguntando(true)}
           >
-            Preguntar
+            Preguntar…
           </Boton>
         </>
       )}

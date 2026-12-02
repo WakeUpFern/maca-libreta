@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { Anchor, Comment, ModelRef, Range, ThreadMessage, type TurnRequest, Usage } from "../schemas";
 
-export const TurnAction = z.enum(["review", "explain", "challenge", "deepen", "draw", "ask", "chat", "reply", "apply"]);
+export const TurnAction = z.enum(["review", "explain", "challenge", "deepen", "draw", "ask", "chat", "think", "reply", "apply"]);
 export type TurnAction = z.infer<typeof TurnAction>;
 
 /** Juego de herramientas del turno (§7.3): el modo de la nota o "apply". */

@@ -33,7 +33,7 @@ test.afterEach(async ({ request }) => {
 test("AC8: Dibujar muestra el SVG bajo su párrafo y sus trazos se animan con stroke-dashoffset", async ({ page, request }) => {
   await abrirNota(page, request, "dib/ac8.md");
   await seleccionarPrimeraFrase(page);
-  await expect(page.getByRole("button", { name: "Dibujar" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Pensar conmigo" })).toBeVisible();
 
   await page.evaluate(() => {
     const muestras = new Set<string>();
@@ -47,7 +47,7 @@ test("AC8: Dibujar muestra el SVG bajo su párrafo y sus trazos se animan con st
     requestAnimationFrame(tomar);
   });
 
-  await page.getByRole("button", { name: "Dibujar" }).click();
+  await page.getByRole("button", { name: "Pensar conmigo" }).click();
 
   const dibujo = page.getByTestId("dibujo");
   await expect(dibujo).toBeVisible();
@@ -88,7 +88,7 @@ test("con movimiento reducido el dibujo aparece completo sin animar", async ({ p
   await page.emulateMedia({ reducedMotion: "reduce" });
   await abrirNota(page, request, "dib/reducido.md");
   await seleccionarPrimeraFrase(page);
-  await page.getByRole("button", { name: "Dibujar" }).click();
+  await page.getByRole("button", { name: "Pensar conmigo" }).click();
   const trazo = page.getByTestId("dibujo").locator("path");
   await expect(trazo).toHaveCount(1);
   const estilo = await trazo.evaluate((el) => (el as SVGElement).style.strokeDashoffset);
@@ -99,7 +99,7 @@ test("con movimiento reducido el dibujo aparece completo sin animar", async ({ p
 test("un dibujo sin lugar queda en Dibujos sin lugar", async ({ page, request }) => {
   await abrirNota(page, request, "dib/huerfano.md");
   await seleccionarPrimeraFrase(page);
-  await page.getByRole("button", { name: "Dibujar" }).click();
+  await page.getByRole("button", { name: "Pensar conmigo" }).click();
   await expect(page.getByTestId("dibujo")).toBeVisible();
   await expect(page.getByRole("button", { name: "Revisar la nota" })).toBeEnabled();
   await expect(page.getByTestId("estado-guardado")).toHaveAttribute("data-estado", "guardado");
@@ -122,7 +122,7 @@ test("capturas del dibujo a 390, 1024 y 1440 px", async ({ page, request }) => {
   test.skip(!SHOTS, "solo se corre con MACA_SHOTS_DIR");
   await abrirNota(page, request, "dib/capturas.md");
   await seleccionarPrimeraFrase(page);
-  await page.getByRole("button", { name: "Dibujar" }).click();
+  await page.getByRole("button", { name: "Pensar conmigo" }).click();
   await expect(page.getByTestId("dibujo")).toBeVisible();
   await expect(page.getByRole("button", { name: "Revisar la nota" })).toBeEnabled();
   for (const ancho of [390, 1024, 1440]) {

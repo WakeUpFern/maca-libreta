@@ -67,6 +67,8 @@ function promptOf(input: TurnInput, state: TurnState): string | null {
   switch (input.action) {
     case "review":
       return null;
+    case "think":
+      return input.selection?.text ?? null;
     case "explain":
     case "challenge":
     case "deepen":

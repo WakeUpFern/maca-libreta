@@ -244,15 +244,13 @@ test("Revisar la nota y las acciones sobre una selección crean comentarios en v
   await page.keyboard.press("Shift+End");
   const menu = page.getByRole("toolbar", { name: "Acciones sobre el texto seleccionado" });
   await expect(menu).toBeVisible();
-  for (const nombre of ["Explicar", "Cuestionar", "Profundizar", "Dibujar", "Preguntar"]) {
+  for (const nombre of ["Pensar conmigo", "Preguntar…"]) {
     await expect(menu.getByRole("button", { name: nombre })).toBeVisible();
   }
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/menu-${page.viewportSize()?.width ?? 0}.png` });
 
-  await menu.getByRole("button", { name: "Explicar" }).click();
+  await menu.getByRole("button", { name: "Pensar conmigo" }).click();
   await expect(page.getByTestId("comentario").filter({ hasText: "Explicación" })).toHaveCount(1);
-
-  await page.getByRole("button", { name: "Dibujar" }).click();
   await expect
     .poll(async () => {
       const nota = await request.get(`/api/note?path=${encodeURIComponent("com/accion.md")}`);
@@ -266,7 +264,7 @@ test("Revisar la nota y las acciones sobre una selección crean comentarios en v
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Shift+End");
-  await page.getByRole("button", { name: "Preguntar" }).click();
+  await page.getByRole("button", { name: "Preguntar…" }).click();
   await page.getByLabel("Tu pregunta sobre el pasaje").fill("¿Hay evidencia de esto?");
   await page.getByRole("button", { name: "Preguntar" }).last().click();
   await expect(page.getByTestId("comentario").filter({ hasText: "Pregunta" })).toHaveCount(2);

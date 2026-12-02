@@ -319,9 +319,16 @@ export const TurnRequest = z.discriminatedUnion("action", [
     question: z.string().min(1).max(4000),
   }),
   z.object({ action: z.literal("chat"), path: NotePath, message: z.string().min(1).max(20_000) }),
+  z.object({
+    action: z.literal("think"),
+    path: NotePath,
+    selection: z.object({ text: z.string().min(1).max(4000), range: Range }).optional(),
+    hint: z.enum(["explicar", "cuestionar", "dibujar", "sugerir"]).optional(),
+  }),
 ]);
 ```
 
+- `think` es la acción principal de la interfaz («Pensar conmigo»): el modelo decide si explica, cuestiona, dibuja, sugiere o se calla. Sin `selection` trabaja sobre la nota completa. `hint` es una pista opcional de una revisión previa. Usa las herramientas del modo de la nota; si el modelo no llama ninguna herramienta, el turno termina con `turn.end` `noop` y la interfaz lo muestra de forma discreta («Maca leyó y no tiene nada que agregar»). Las acciones `explain`, `challenge`, `deepen` y `draw` siguen aceptadas por la API (S24), pero la interfaz ya no las ofrece.
 - `chat` solo existe en modo escribir; en modo comentar responde 409 `mode_mismatch`.
 - Cerrar la conexión aborta el turno (`AbortSignal`), sin commit (S12).
 - Si ya hay un turno corriendo en el repo: 409 `turn_in_progress`.
@@ -431,7 +438,7 @@ export const toolSchemas = {
 
 | Turno | Herramientas que existen para el modelo |
 | --- | --- |
-| Modo comentar (`review`, `explain`, `challenge`, `deepen`, `ask`, `draw`, `reply`) | `read_note`, `comment`, `reply_comment`, `draw` |
+| Modo comentar (`review`, `think`, `explain`, `challenge`, `deepen`, `ask`, `draw`, `reply`) | `read_note`, `comment`, `reply_comment`, `draw` |
 | Modo escribir (cualquier acción, incluida `chat`) | Todas |
 | `apply` (en cualquier modo) | `read_note`, `replace`, `insert_after`, `insert_before`, `delete`, `reply_comment` |
 
@@ -509,12 +516,13 @@ Ticket 031. En cada turno, después del autosave del usuario (§9.3 paso 2) y an
 | `challenge` | texto de `## challenge` + `<seleccion>` |
 | `deepen` | texto de `## deepen` + `<seleccion>` |
 | `draw` | texto de `## draw` + `<seleccion>` |
+| `think` | texto de `## think` + (si hay `hint`) texto de `## pista` con `{hint}` + `<seleccion>`, o `<nota>` si no hay selección |
 | `ask` | pregunta del usuario + `<seleccion>` |
 | `reply` | hilo completo + texto de `## reply` |
 | `apply` | comentario de sugerencia + texto de `## apply` |
 | `chat` | mensaje del usuario |
 
-En `explain`, `challenge`, `deepen` y `ask` la respuesta se entrega como un comentario (`comment`) anclado a la selección. El modelo elige el `kind` según §8.2: lo esperado es `explanation` en `explain`, `challenge` en `challenge`, y en `deepen` `explanation` o `question` según lo que falte sea conocimiento o una decisión de la persona. Si la selección aparece varias veces en la nota, el servidor agrega a `<seleccion>` un fragmento de contexto alrededor del `range` para que el modelo pueda citar de forma única.
+En `think` el modelo elige entre explicar, cuestionar, dibujar, sugerir o no hacer nada (de 0 a 2 comentarios y como máximo un dibujo). En `explain`, `challenge`, `deepen` y `ask` la respuesta se entrega como un comentario (`comment`) anclado a la selección. El modelo elige el `kind` según §8.2: lo esperado es `explanation` en `explain`, `challenge` en `challenge`, y en `deepen` `explanation` o `question` según lo que falte sea conocimiento o una decisión de la persona. Si la selección aparece varias veces en la nota, el servidor agrega a `<seleccion>` un fragmento de contexto alrededor del `range` para que el modelo pueda citar de forma única.
 
 ## 9. Flujo de commits
 

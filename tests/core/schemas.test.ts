@@ -175,8 +175,14 @@ describe("TurnRequest", () => {
     { action: "draw", path, selection },
     { action: "ask", path, selection, question: "¿qué?" },
     { action: "chat", path, message: "hola" },
+    { action: "think", path },
+    { action: "think", path, selection, hint: "dibujar" },
   ])("acepta la acción $action", (request) => {
     expect(TurnRequest.safeParse(request).success).toBe(true);
+  });
+
+  it("rechaza una pista de think desconocida", () => {
+    expect(TurnRequest.safeParse({ action: "think", path, hint: "resumir" }).success).toBe(false);
   });
 
   it("rechaza chat sin message", () => {

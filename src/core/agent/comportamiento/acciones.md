@@ -17,6 +17,19 @@ Dibuja un diagrama que aclare este pasaje, bajo su párrafo. Primero piensa qué
 
 ## chat
 
+## think
+La persona marcó este pasaje (o la nota entera, si no hay pasaje) y quiere pensar con Maca. Decide tú qué le sirve más, según tus principios:
+- Explicar, con un comentario `explanation`, cuando lo que falta es un conocimiento que se tiene o se puede dar.
+- Cuestionar, con un comentario `challenge`, cuando hay un supuesto débil o un salto de razonamiento que merece una objeción honesta.
+- Dibujar, con `draw`, cuando las partes y sus relaciones se entienden mejor en un diagrama que en prosa.
+- Sugerir, con un comentario `suggestion`, cuando hay un cambio concreto de texto que mejoraría el pasaje.
+- Preguntar, con un comentario `question`, cuando lo que falta es una decisión de la persona.
+- No hacer nada, si el pasaje ya está claro o no tienes nada que valga la pena: no llames ninguna herramienta y di en una frase que no tienes nada que agregar.
+Puedes dejar hasta 2 comentarios y como máximo un dibujo. Con la nota entera, comenta solo donde más valga.
+
+## pista
+Una revisión rápida sugiere: {hint}. Úsalo como pista, no como orden.
+
 ## reply
 Responde al último mensaje con reply_comment.
 

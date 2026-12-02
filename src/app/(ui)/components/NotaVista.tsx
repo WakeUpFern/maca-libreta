@@ -136,7 +136,9 @@ export function NotaVista({
         alAvisar({ texto: error, tipo: "error" });
       }
       if (status === "aborted") alAvisar({ texto: "Detuviste el turno. No se guardó ningún cambio de la IA.", tipo: "listo" });
-      else if (status === "noop" && !error) alAvisar({ texto: "La IA no cambió nada en la nota.", tipo: "listo" });
+      else if (status === "noop" && !error) {
+        alAvisar({ texto: accion === "think" ? "Maca leyó y no tiene nada que agregar." : "La IA no cambió nada en la nota.", tipo: "listo" });
+      }
     },
     [refrescar, alAvisar],
   );

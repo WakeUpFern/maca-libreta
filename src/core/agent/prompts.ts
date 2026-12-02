@@ -51,7 +51,7 @@ export const DRAWING_EXAMPLES = [FLOW_EXAMPLE, CYCLE_EXAMPLE] as const;
 
 const SELECTION_CONTEXT = 120;
 
-function accion(nombre: TurnAction): string {
+function accion(nombre: TurnAction | "pista"): string {
   const texto = cargarComportamiento().acciones[nombre];
   if (texto === undefined) throw new Error(`acción sin texto: ${nombre}`);
   return texto;
@@ -111,6 +111,11 @@ export function actionMessage(input: TurnInput, note: { content: string; comment
       return `${accion("deepen")}\n\n${selectionBlock(note.content, input.selection)}`;
     case "draw":
       return `${accion("draw")}\n\n${selectionBlock(note.content, input.selection)}`;
+    case "think": {
+      const hint = input.hint === undefined ? "" : `\n\n${rellenar(accion("pista"), { hint: input.hint })}`;
+      const target = input.selection === undefined ? `<nota>\n${note.content}\n</nota>` : selectionBlock(note.content, input.selection);
+      return `${accion("think")}${hint}\n\n${target}`;
+    }
     case "ask":
       return `${input.question}\n\n${selectionBlock(note.content, input.selection)}`;
     case "chat":

@@ -136,6 +136,9 @@ describe("instantáneas de los prompts (congeladas antes de mover los textos al 
     { action: "draw", path: "n.md", selection },
     { action: "ask", path: "n.md", question: "¿Y si no?", selection },
     { action: "chat", path: "n.md", message: "Hola" },
+    { action: "think", path: "n.md", selection },
+    { action: "think", path: "n.md" },
+    { action: "think", path: "n.md", selection, hint: "cuestionar" },
     { action: "reply", path: "n.md", commentId: comment.id },
     { action: "apply", path: "n.md", commentId: comment.id },
   ];

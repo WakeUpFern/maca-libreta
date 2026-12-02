@@ -320,6 +320,48 @@ describe("runTurn en modo escribir", () => {
     expect(ofType(events, "usage")).toEqual([expect.objectContaining({ inputTokens: 10, outputTokens: 14, totalTokens: 24 })]);
   });
 
+  describe("think", () => {
+    const selection = { text: "El gato negro duerme aquí.", range: { from: 9, to: 35 } };
+
+    it("con selección crea un comentario anclado y no toca el .md", async () => {
+      const model = scripted([[{ tool: "comment", input: { quote: selection.text, kind: "explanation", body: "Porque sí." } }]]);
+      const { result, events } = await turn({ action: "think", path: NOTE, selection }, model);
+      expect(result.status).toBe("ok");
+      expect(ofType(events, "comment.created")).toHaveLength(1);
+      expect(await onDisk(NOTE)).toBe(TEXT);
+      const file = CommentsFile.parse(JSON.parse(await onDisk(`${META}/comments.json`)));
+      expect(file.comments[0]?.anchor.exact).toBe(selection.text);
+    });
+
+    it("sin selección funciona como revisión de la nota completa", async () => {
+      const model = scripted([
+        [
+          { tool: "comment", input: { quote: "La casa es grande.", kind: "question", body: "¿Cuán grande?" } },
+          { tool: "comment", input: { quote: "El perro come pan.", kind: "challenge", body: "¿Pan?" } },
+        ],
+      ]);
+      const { result, events } = await turn({ action: "think", path: NOTE }, model);
+      expect(result.status).toBe("ok");
+      expect(ofType(events, "comment.created")).toHaveLength(2);
+      expect(JSON.stringify(model.doStreamCalls[0]?.prompt)).toContain("<nota>");
+    });
+
+    it("un modelo que no llama herramientas termina en noop sin commit", async () => {
+      const headBefore = await head();
+      const { result, events } = await turn({ action: "think", path: NOTE, selection }, scripted([[{ text: "Nada que agregar." }]]));
+      expect(result).toEqual({ status: "noop", sha: null });
+      expect(events.at(-1)).toMatchObject({ type: "turn.end", status: "noop" });
+      expect(await head()).toBe(headBefore);
+    });
+
+    it("la pista llega al mensaje del modelo", async () => {
+      const model = scripted([[{ text: "ok" }]]);
+      await turn({ action: "think", path: NOTE, selection, hint: "dibujar" }, model);
+      const prompt = JSON.stringify(model.doStreamCalls[0]?.prompt);
+      expect(prompt).toContain("Una revisión rápida sugiere: dibujar.");
+    });
+  });
+
   it("AC7: el único replace falla por cita ambigua -> tool.result ok:false, noop, sin commit", async () => {
     const headBefore = await head();
     const model = scripted([[{ tool: "replace", input: { old_text: "El ", new_text: "Un " } }]]);

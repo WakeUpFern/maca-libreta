@@ -1,6 +1,6 @@
 # 027 — Mover los prompts de comportamiento a archivos `.md`
 
-**Estado:** aprobado
+**Estado:** integrado (245630c)
 **Modelo asignado:** haiku (mecánico, con prueba de igualdad)
 **Historial:** —
 **Plan:** `docs/plan-buddy.md`, meta 1

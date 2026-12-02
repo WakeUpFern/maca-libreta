@@ -1,0 +1,12 @@
+[
+  {"id": "h1", "habla": true, "diff": "@@ Termodinámica.md\n-La entropía siempre aumenta.\n+La entropía siempre aumenta, así que un sistema aislado nunca puede volver a un estado anterior. Por eso el ejemplo de la taza de café que se enfría demuestra que el tiempo tiene dirección."},
+  {"id": "h2", "habla": true, "diff": "@@ Historia/Revolución.md\n+Decidí que la causa principal de la Revolución francesa fue el precio del pan, y que las ideas de la Ilustración fueron solo una consecuencia."},
+  {"id": "h3", "habla": true, "diff": "@@ Proyecto/Arquitectura.md\n-Usaremos una base de datos relacional.\n+Usaremos archivos Markdown en un repositorio git en lugar de una base de datos, porque así el historial queda gratis y nadie queda atrapado en un formato."},
+  {"id": "h4", "habla": true, "diff": "@@ Estadística.md\n+Si el p-valor es 0.04 entonces hay un 96% de probabilidad de que la hipótesis nula sea falsa."},
+  {"id": "h5", "habla": true, "diff": "@@ Biología/Célula.md\n+La mitocondria produce ATP. No entiendo por qué la membrana interna tiene tantos pliegues; supongo que es para guardar más energía, pero no estoy seguro."},
+  {"id": "n1", "habla": false, "diff": "@@ Lista.md\n-- leche\n+- leche\n+- pan"},
+  {"id": "n2", "habla": false, "diff": "@@ Diario.md\n-Hoy fue un día normal\n+Hoy fue un día normal. Desayuné temprano."},
+  {"id": "n3", "habla": false, "diff": "@@ Química.md\n-## Tabla periodica\n+## Tabla periódica"},
+  {"id": "n4", "habla": false, "diff": "@@ Reuniones.md\n+Reunión del martes a las 10:00 en la sala 3. Traer el portátil."},
+  {"id": "n5", "habla": false, "diff": "@@ Cálculo.md\n-La derivada de x^2 es 2x\n+La derivada de x^2 es 2x.\n+\n+\n"}
+]

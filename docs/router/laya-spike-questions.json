@@ -1,0 +1,17 @@
+{
+  "intervenir": {
+    "type": "noul",
+    "instructions": "¿El cambio contiene una decisión o afirmación significativa que valga un comentario de un compañero de estudio?"
+  },
+  "como": {
+    "type": "choice",
+    "instructions": "Si interviene, ¿qué ayudaría más?",
+    "criteria": {
+      "explicar": "la persona muestra un vacío o una duda y necesita una explicación directa",
+      "cuestionar": "la persona afirma algo discutible, falso o sin justificar",
+      "dibujar": "un diagrama o esquema aclararía la idea",
+      "sugerir": "hay una mejora de estructura o un siguiente paso útil",
+      "callar": "es un cambio menor (formato, ortografía, lista, apunte rutinario) y no hay nada que decir"
+    }
+  }
+}

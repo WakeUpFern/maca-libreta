@@ -1,6 +1,6 @@
 # 039 — Registro de decisiones del router y exportación para `fit`
 
-**Estado:** aprobado
+**Estado:** integrado (62ff51c)
 **Modelo asignado:** sonnet
 **Historial:** —
 **Plan:** `docs/plan-buddy.md`, meta 3 («Aprender de Fernando»)

@@ -1,6 +1,6 @@
 # 028 — Reescribir el comportamiento de Maca
 
-**Estado:** pendiente
+**Estado:** aprobado
 **Modelo asignado:** opus (redacción y criterio; el resultado se juzga leyendo, no solo con pruebas)
 **Historial:** —
 **Plan:** `docs/plan-buddy.md`, meta 1

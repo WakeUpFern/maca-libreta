@@ -1,6 +1,6 @@
 # 031 — Inyectar el contexto heredado en cada turno
 
-**Estado:** pendiente
+**Estado:** aprobado
 **Modelo asignado:** sonnet (ejecutor del turno, prompts y eventos)
 **Historial:** —
 **Plan:** `docs/plan-buddy.md`, meta 2

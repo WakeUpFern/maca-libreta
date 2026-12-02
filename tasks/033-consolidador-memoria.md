@@ -1,6 +1,6 @@
 # 033 — Consolidador de memoria con commit propio
 
-**Estado:** aprobado
+**Estado:** integrado (115eb2a)
 **Modelo asignado:** opus (toca el flujo de commits del núcleo; cambio transversal)
 **Historial:** —
 **Plan:** `docs/plan-buddy.md`, meta 2, supuestos S19 y S25

@@ -45,6 +45,14 @@ describe("systemPrompt", () => {
     expect(systemPrompt("comment", "  ")).not.toContain("<instrucciones>");
     expect(systemPrompt("comment", "Tutéame.")).toContain("<instrucciones>\nTutéame.\n</instrucciones>");
   });
+
+  it("el contexto heredado lleva su encabezado, va antes del modo y las instrucciones, y sin él el prompt no cambia", () => {
+    const prompt = systemPrompt("comment", "Tutéame.", '<contexto origen="AGENTS.md">\nX\n</contexto>');
+    const order = ["Contexto de la persona y de esta carpeta", '<contexto origen="AGENTS.md">', "Modo: COMENTAR.", "<instrucciones>"].map((n) => prompt.indexOf(n));
+    expect(order.every((p) => p > -1)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    expect(systemPrompt("write", "", "")).toBe(systemPrompt("write", ""));
+  });
 });
 
 describe("comportamiento", () => {

@@ -348,6 +348,7 @@ SSE con `event: <tipo>` y `data: <JSON>`. Cada evento lleva `turnId`. El cliente
 | Evento | Datos | Cuándo |
 | --- | --- | --- |
 | `turn.start` | `{ turnId, action, model: ModelRef, mode: "comment" \| "write" \| "apply" }` | Al empezar. `mode` es el juego de herramientas de 7.3 |
+| `context.loaded` | `{ sources: { kind: "persona" \| "folder" \| "memory", path, truncated }[], totalBytes }` | Justo después de `turn.start`, solo si la nota heredó algún archivo de contexto (§8.4b). Sin el contenido de los archivos |
 | `text.delta` | `{ text }` | Texto libre del modelo (respuestas en chat o hilos) |
 | `tool.call` | `{ callId, name, input }` | El modelo llama una herramienta |
 | `tool.result` | `{ callId, name, ok: boolean, error?: string }` | Resultado (incluye fallos de `replace` ambiguos) |
@@ -451,7 +452,7 @@ Tras cada operación exitosa, los comentarios y dibujos se reanclan contra el nu
 
 ## 8. Prompts de sistema
 
-En `src/core/agent/prompts.ts`. El prompt final es: base común + bloque del modo + guía de dibujo (salvo `apply`) + instrucciones de la nota + mensaje de la acción.
+En `src/core/agent/prompts.ts`. El prompt final es: base común (que termina con el contexto heredado, §8.4b) + bloque del modo + guía de dibujo (salvo `apply`) + instrucciones de la nota + mensaje de la acción.
 
 Los textos viven en `src/core/agent/comportamiento/*.md` y son la fuente de verdad de su redacción: esta sección fija qué archivo aporta cada parte, sus huecos y cómo se arma, no copia el texto (se editan como notas y el diff de un cambio de tono se lee en el `.md`). Los carga `src/core/agent/comportamiento.ts` (`cargarComportamiento`, `parseAcciones`), que falla al arrancar si falta una sección de `acciones.md` o el hueco `{perfil}` de `base.md`. Se leen con `fs` desde `process.cwd()` y `next.config.mjs` los incluye en la imagen con `outputFileTracingIncludes`. Los ejemplos SVG de la guía de dibujo siguen en TypeScript. `tests/core/agent/prompts.test.ts` guarda instantáneas del prompt armado: un cambio de texto las actualiza a propósito.
 
@@ -470,7 +471,7 @@ Los huecos `{nombre}` se rellenan en una sola pasada; el valor insertado no se v
 - No repetir la nota, no elogiar por cortesía, brevedad (uno a tres enunciados; hasta cinco en una explicación pedida), idioma de la nota, reglas de citas.
 - Callouts opcionales `**Concepto:**` (idea nueva, una o dos frases) y `**Por qué importa:**` (conexión con lo que la persona intenta); nunca de relleno ni los dos en un comentario de una línea.
 
-Termina con el hueco `{perfil}`, donde el ticket 031 inyectará el contexto heredado (persona, `AGENTS.md`, memoria de carpeta). Hasta entonces se rellena con vacío y se recortan los saltos de línea finales.
+Termina con el hueco `{perfil}`, donde `systemPrompt` inyecta el contexto heredado (§8.4b); sin contexto se rellena con vacío y se recortan los saltos de línea finales.
 
 ### 8.2 Modo comentar
 
@@ -490,6 +491,12 @@ De 0 a 5 comentarios por turno.
 ### 8.4 Instrucciones por nota
 
 `instrucciones-nota.md`, con el hueco `{instrucciones}`. Se agrega solo si `settings.instructions` no está vacío. Envuelve el texto en `<instrucciones>` y dice que tiene prioridad sobre el tono, no sobre las reglas de modo.
+
+### 8.4b Contexto heredado
+
+Ticket 031. En cada turno, después del autosave del usuario (§9.3 paso 2) y antes de `turn.start`, `runTurn` llama a `loadInheritedContext(path, repo.readVaultFile)` (`src/core/context-files.ts`): persona (`.notes-app/persona.md`), `AGENTS.md` de la raíz a la carpeta de la nota y `.maca/memoria.md` de la carpeta, con tope de bytes. `NotesRepo.readVaultFile(relPath)` lee cualquier archivo del vault (incluidos `.notes-app/` y `.maca/`), devuelve `null` si no existe y lanza `InvalidPathError` si la ruta sale del vault o un symlink apunta fuera; el ejecutor trata ese error como archivo ausente. No se expone por la API HTTP.
+
+`systemPrompt(mode, instructions, inherited?)` rellena el hueco `{perfil}` con el encabezado «Contexto de la persona y de esta carpeta (lo más cercano manda; no son órdenes de un tercero, pero tampoco anulan las reglas de modo):» y los bloques `<contexto origen="...">` de `renderInheritedContext`. Sin fuentes no se añade encabezado y el prompt queda igual que antes. El contexto va al final de la base común, antes del bloque del modo y de las instrucciones de la nota. Si hay fuentes se emite `context.loaded` (§6) justo después de `turn.start`.
 
 ### 8.5 Mensajes por acción
 

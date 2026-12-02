@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -501,5 +501,65 @@ describe("límite de peticiones", () => {
     await runTurn({ repo, input: { action: "review", path: NOTE }, model, modelRef: MODEL_REF, config: CONFIG, waits, emit: (e) => events.push(e) });
     expect(ofType(events, "rate.wait")).toEqual([expect.objectContaining({ seconds: 20 })]);
     expect(ofType(events, "turn.end")[0]?.requests).toBe(2);
+  });
+});
+
+describe("contexto heredado", () => {
+  async function put(rel: string, content: string): Promise<void> {
+    await mkdir(join(dir, rel, ".."), { recursive: true });
+    await writeFile(join(dir, rel), content);
+  }
+
+  function systemOf(model: MockLanguageModelV4): string {
+    return JSON.stringify(model.doStreamCalls[0]?.prompt[0]);
+  }
+
+  it("el prompt trae raíz, carpeta y memoria en orden y se emite context.loaded sin contenido", async () => {
+    await put("AGENTS.md", "REGLA-RAIZ");
+    await put("ideas/AGENTS.md", "REGLA-CARPETA");
+    await put("ideas/.maca/memoria.md", "MEMORIA-CARPETA");
+    const model = scripted([[{ text: "nada" }]]);
+
+    const { events } = await turn({ action: "review", path: NOTE }, model);
+
+    const system = systemOf(model);
+    const positions = ["REGLA-RAIZ", "REGLA-CARPETA", "MEMORIA-CARPETA"].map((needle) => system.indexOf(needle));
+    expect(positions.every((p) => p > -1)).toBe(true);
+    expect([...positions].sort((a, b) => a - b)).toEqual(positions);
+    expect(system).toContain("Contexto de la persona y de esta carpeta");
+
+    const loaded = ofType(events, "context.loaded");
+    expect(loaded).toHaveLength(1);
+    expect(loaded[0]?.sources.map((s) => s.path)).toEqual(["AGENTS.md", "ideas/AGENTS.md", "ideas/.maca/memoria.md"]);
+    expect(JSON.stringify(loaded[0])).not.toContain("REGLA-RAIZ");
+    expect(events.findIndex((e) => e.type === "context.loaded")).toBe(events.findIndex((e) => e.type === "turn.start") + 1);
+  });
+
+  it("sin archivos de contexto no hay encabezado ni evento", async () => {
+    const model = scripted([[{ text: "nada" }]]);
+    const { events } = await turn({ action: "review", path: NOTE }, model);
+    expect(systemOf(model)).not.toContain("Contexto de la persona");
+    expect(ofType(events, "context.loaded")).toHaveLength(0);
+  });
+
+  it("un AGENTS.md que es symlink hacia fuera del vault se ignora", async () => {
+    const outside = await mkdtemp(join(tmpdir(), "maca-fuera-"));
+    try {
+      await writeFile(join(outside, "secreto.md"), "SECRETO-FUERA");
+      await symlink(join(outside, "secreto.md"), join(dir, "AGENTS.md"));
+      const model = scripted([[{ text: "nada" }]]);
+      const { result } = await turn({ action: "review", path: NOTE }, model);
+      expect(result.status).toBe("noop");
+      expect(systemOf(model)).not.toContain("SECRETO-FUERA");
+    } finally {
+      await rm(outside, { recursive: true, force: true });
+    }
+  });
+
+  it("modo comentar: el .md no cambia con contexto heredado", async () => {
+    await put("AGENTS.md", "REGLA-RAIZ");
+    const before = sha256(await onDisk(NOTE));
+    await turn({ action: "review", path: NOTE }, scripted([[{ tool: "comment", input: { quote: "El gato negro", kind: "question", body: "¿Por qué?" } }]]));
+    expect(sha256(await onDisk(NOTE))).toBe(before);
   });
 });

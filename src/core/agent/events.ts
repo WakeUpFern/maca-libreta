@@ -18,6 +18,10 @@ function event<T extends string, S extends z.ZodRawShape>(type: T, shape: S) {
 /** Eventos de streaming de un turno (§6). El cliente los valida con este esquema. */
 export const TurnEventSchema = z.discriminatedUnion("type", [
   event("turn.start", { action: TurnAction, model: ModelRef, mode: ToolMode }),
+  event("context.loaded", {
+    sources: z.array(z.object({ kind: z.enum(["persona", "folder", "memory"]), path: z.string(), truncated: z.boolean() })),
+    totalBytes: z.number().int().min(0),
+  }),
   event("text.delta", { text: z.string() }),
   event("reasoning.delta", { text: z.string() }),
   event("tool.call", { callId: z.string(), name: z.string(), input: z.unknown() }),

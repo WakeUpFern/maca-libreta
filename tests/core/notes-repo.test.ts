@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
@@ -428,5 +428,25 @@ describe("withLock", () => {
       }),
     ).rejects.toThrow("boom");
     expect(await repo.withLock(async () => "tres")).toBe("tres");
+  });
+});
+
+describe("readVaultFile", () => {
+  it("lee archivos ocultos del vault, null si no existe, y rechaza escapes", async () => {
+    repo = await open();
+    await write(".maca/memoria.md", "memo");
+    expect(await repo.readVaultFile(".maca/memoria.md")).toBe("memo");
+    expect(await repo.readVaultFile(".notes-app/persona.md")).toBeNull();
+    await expect(repo.readVaultFile("../fuera")).rejects.toThrow();
+    const outside = await mkdtemp(join(tmpdir(), "maca-fuera-"));
+    try {
+      await writeFile(join(outside, "x.md"), "secreto");
+      await symlink(join(outside, "x.md"), join(dir, "enlace.md"));
+      await symlink(outside, join(dir, "carpeta-enlace"));
+      await expect(repo.readVaultFile("enlace.md")).rejects.toThrow();
+      await expect(repo.readVaultFile("carpeta-enlace/x.md")).rejects.toThrow();
+    } finally {
+      await rm(outside, { recursive: true, force: true });
+    }
   });
 });

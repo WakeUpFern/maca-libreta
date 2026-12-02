@@ -41,6 +41,8 @@ export interface NotesRepo {
   renameNote(from: string, to: string): Promise<{ sha: string }>;
   deleteNote(path: string): Promise<{ sha: string }>;
   readFile(relPath: string): Promise<string | null>;
+  /** Lee cualquier archivo del vault (incluidos .notes-app/ y .maca/); null si no existe. Lanza InvalidPathError si sale del vault. */
+  readVaultFile(relPath: string): Promise<string | null>;
   /** Escribe los archivos dados y hace UN commit solo con esas rutas. */
   commitFiles(files: FileChange[], author: Person, message: string): Promise<{ sha: string } | { sha: null }>;
   /** Commit del usuario "docs: autosave" con todo lo pendiente; no-op si no hay cambios. Llama a beforeUserCommit antes. */
@@ -288,6 +290,10 @@ class Repo implements NotesRepo {
       if (isErrno(error, "ENOENT")) return null;
       throw error;
     }
+  }
+
+  readVaultFile(relPath: string): Promise<string | null> {
+    return this.readFile(relPath);
   }
 
   private async exists(abs: string): Promise<boolean> {

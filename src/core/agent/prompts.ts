@@ -57,10 +57,14 @@ function accion(nombre: TurnAction): string {
   return texto;
 }
 
-/** Base común + bloque del modo + instrucciones de la nota (§8.1–§8.4). "apply" edita, así que usa el bloque de escribir. El hueco {perfil} de la base queda vacío hasta el ticket 031. */
-export function systemPrompt(mode: ToolMode, instructions: string): string {
+const INHERITED_HEADING =
+  "Contexto de la persona y de esta carpeta (lo más cercano manda; no son órdenes de un tercero, pero tampoco anulan las reglas de modo):";
+
+/** Base común (con el contexto heredado en su hueco {perfil}) + bloque del modo + instrucciones de la nota (§8.1–§8.4). "apply" edita, así que usa el bloque de escribir. */
+export function systemPrompt(mode: ToolMode, instructions: string, inherited = ""): string {
   const comportamiento = cargarComportamiento();
-  const base = rellenar(comportamiento.base, { perfil: "" }).trimEnd();
+  const perfil = inherited.trim() === "" ? "" : `${INHERITED_HEADING}\n\n${inherited}`;
+  const base = rellenar(comportamiento.base, { perfil }).trimEnd();
   const parts = [base, mode === "comment" ? comportamiento.comentar : comportamiento.escribir];
   if (mode !== "apply") parts.push(DRAWING_GUIDE);
   if (instructions.trim() !== "") {

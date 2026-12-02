@@ -2,6 +2,7 @@ import { APICallError, isStepCount, RetryError, type LanguageModel, type Languag
 import { parseCommentsFile, serializeCommentsFile } from "../comments-store";
 import { parseDrawingsFile, serializeDrawingsFile } from "../drawings-store";
 import { generationSettings, modelKey } from "../generation";
+import { loadInheritedContext, renderInheritedContext } from "../context-files";
 import { log, redact } from "../log";
 import { newUlid, parseMetaFile } from "../meta-file";
 import { AI_EMAIL, type FileChange, type NotesRepo, RepoError, sha256 } from "../notes-repo";
@@ -209,14 +210,31 @@ export async function runTurn(opts: {
         throw new TurnError("comment_not_found", `no hay un comentario ${input.commentId} en ${path}`);
       }
 
+      const inherited = await loadInheritedContext(path, async (rel) => {
+        try {
+          return await repo.readVaultFile(rel);
+        } catch (error) {
+          if (error instanceof InvalidPathError) return null;
+          throw error;
+        }
+      });
+
       emit({ type: "turn.start", turnId, action: input.action, model: modelRef, mode });
+      if (inherited.sources.length > 0) {
+        emit({
+          type: "context.loaded",
+          turnId,
+          sources: inherited.sources.map(({ kind, path: source, truncated }) => ({ kind, path: source, truncated })),
+          totalBytes: inherited.totalBytes,
+        });
+      }
 
       const generation = provider ? generationSettings(provider, opts.config.generation[modelKey(modelRef)]) : {};
 
       const result = streamText({
         ...generation,
         model: opts.model,
-        instructions: systemPrompt(mode, loaded.settings.instructions),
+        instructions: systemPrompt(mode, loaded.settings.instructions, renderInheritedContext(inherited)),
         prompt: actionMessage(input, state),
         tools: (opts.buildTools ?? buildTools)(mode, state, emit),
         stopWhen: isStepCount(opts.config.maxAgentSteps),

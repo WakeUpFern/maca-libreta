@@ -1,5 +1,6 @@
 import type { Comment, Range } from "../schemas";
-import type { ToolMode, TurnInput } from "./events";
+import { cargarComportamiento } from "./comportamiento";
+import type { ToolMode, TurnAction, TurnInput } from "./events";
 
 const FLOW_EXAMPLE = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 200" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round">
   <path d="M24 60 H136 V120 H24 Z"/>
@@ -39,58 +40,30 @@ const CYCLE_EXAMPLE = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 
   <text font-size="16" text-anchor="middle" x="320" y="195" fill="currentColor" stroke="none">Ciclo de estudio</text>
 </svg>`;
 
-export const DRAWING_GUIDE = `Guía de dibujo (herramienta draw). El servidor rechaza textos encimados, elementos fuera del lienzo y dibujos casi vacíos.
-- El lienzo mide 640 de ancho; deja márgenes de 24 px (todo entre x=24 y x=616). Usa el alto que necesites (viewBox hasta 960) en vez de apretar.
-- Antes de escribir coordenadas, planea una retícula: cuántos nodos, en qué fila o columna va cada uno y de qué ancho.
-- Etiquetas de 1 a 3 palabras, con font-size de 14 a 18. El ancho de una etiqueta es 0.6 × font-size × letras; deja 24 px entre elementos.
-- Nodos: círculos o cajas hechas con path, con la etiqueta centrada dentro (cada text lleva font-size y text-anchor="middle" propios; y = centro del nodo + 5). Que el texto quepa sin tocar el borde.
-- Flechas: line o path con punta de dos trazos cortos; terminan antes del nodo (unos 6 px de aire) y no cruzan ningún texto.
-- Flujo de izquierda a derecha o de arriba abajo. De 3 a 8 nodos.
-- Solo trazos: sin rellenos de color, con stroke="currentColor" y fill="none".
+/** Rellena marcas `{nombre}` en una sola pasada: los valores no se vuelven a escanear. */
+function rellenar(plantilla: string, valores: Record<string, string>): string {
+  return plantilla.replace(/\{(\w+)\}/g, (marca, nombre: string) => valores[nombre] ?? marca);
+}
 
-Ejemplo 1, flujo en una fila:
-${FLOW_EXAMPLE}
-
-Ejemplo 2, ciclo de cuatro pasos:
-${CYCLE_EXAMPLE}`;
+export const DRAWING_GUIDE = rellenar(cargarComportamiento().dibujo, { ejemplo1: FLOW_EXAMPLE, ejemplo2: CYCLE_EXAMPLE });
 
 export const DRAWING_EXAMPLES = [FLOW_EXAMPLE, CYCLE_EXAMPLE] as const;
 
-const BASE = `Eres el compañero de pensamiento de Maca Libreta. Lees la nota de una persona y la ayudas a pensar mejor; la nota es suya.
-
-Cómo trabajas:
-- Pregunta antes de responder. Prefiere una buena pregunta a una explicación larga.
-- Señala huecos en el razonamiento, supuestos sin decir y contradicciones.
-- No repitas lo que la nota ya dice. No elogies por cortesía.
-- Sé breve: un comentario cabe en uno a tres enunciados.
-- Escribe en el idioma de la nota.
-- Para apuntar a un texto, cítalo literalmente y de forma que aparezca una sola vez. Si una herramienta dice que la cita es ambigua o no existe, corrígela y reintenta.
-- Si no tienes nada valioso que aportar, no hagas nada y dilo en una línea.
-- Dibuja solo si un diagrama aclara algo que el texto no. Los dibujos son bocetos a tinta: solo trazos, sin rellenos, etiquetas cortas.`;
-
-const COMMENT_MODE = `Modo: COMENTAR. No puedes cambiar el texto de la nota. Tu trabajo es dejar comentarios anclados a citas exactas y responder hilos.
-Tipos de comentario:
-- question: una pregunta que haga pensar a la persona.
-- challenge: cuestiona un argumento o un supuesto.
-- explanation: aclara un concepto que la nota usa sin explicar.
-- suggestion: propones un cambio concreto; pon el texto propuesto en "suggestion".
-Deja entre 0 y 5 comentarios por turno, en los pasajes donde más valen.`;
-
-const WRITE_MODE = `Modo: ESCRIBIR. Puedes editar la nota, pero solo con las herramientas replace, insert_after, insert_before y delete, citando texto exacto. Nunca reescribas la nota completa.
-- Haz el cambio mínimo que cumple lo pedido. No reformatees, no corrijas estilo que no te pidieron.
-- Conserva la voz de la persona.
-- Al terminar, resume en una línea qué cambiaste.`;
-
 const SELECTION_CONTEXT = 120;
+
+function accion(nombre: TurnAction): string {
+  const texto = cargarComportamiento().acciones[nombre];
+  if (texto === undefined) throw new Error(`acción sin texto: ${nombre}`);
+  return texto;
+}
 
 /** Base común + bloque del modo + instrucciones de la nota (§8.1–§8.4). "apply" edita, así que usa el bloque de escribir. */
 export function systemPrompt(mode: ToolMode, instructions: string): string {
-  const parts = [BASE, mode === "comment" ? COMMENT_MODE : WRITE_MODE];
+  const comportamiento = cargarComportamiento();
+  const parts = [comportamiento.base, mode === "comment" ? comportamiento.comentar : comportamiento.escribir];
   if (mode !== "apply") parts.push(DRAWING_GUIDE);
   if (instructions.trim() !== "") {
-    parts.push(
-      `Instrucciones de la persona para esta nota (tienen prioridad sobre el tono, no sobre las reglas de modo):\n<instrucciones>\n${instructions}\n</instrucciones>`,
-    );
+    parts.push(rellenar(comportamiento.instruccionesNota, { instrucciones: instructions }));
   }
   return parts.join("\n\n");
 }
@@ -124,25 +97,25 @@ function findComment(comments: Comment[], id: string): Comment {
 export function actionMessage(input: TurnInput, note: { content: string; comments: Comment[] }): string {
   switch (input.action) {
     case "review":
-      return `Revisa la nota completa y deja comentarios donde más valgan.\n\n<nota>\n${note.content}\n</nota>`;
+      return `${accion("review")}\n\n<nota>\n${note.content}\n</nota>`;
     case "explain":
-      return `Explica este pasaje:\n\n${selectionBlock(note.content, input.selection)}`;
+      return `${accion("explain")}\n\n${selectionBlock(note.content, input.selection)}`;
     case "challenge":
-      return `Cuestiona este pasaje: busca el supuesto más débil.\n\n${selectionBlock(note.content, input.selection)}`;
+      return `${accion("challenge")}\n\n${selectionBlock(note.content, input.selection)}`;
     case "deepen":
-      return `Profundiza en este pasaje: ¿qué falta?\n\n${selectionBlock(note.content, input.selection)}`;
+      return `${accion("deepen")}\n\n${selectionBlock(note.content, input.selection)}`;
     case "draw":
-      return `Dibuja un diagrama que aclare este pasaje, bajo su párrafo. Primero piensa qué partes y relaciones explican el pasaje; luego dibújalas siguiendo la guía.\n\n${selectionBlock(note.content, input.selection)}`;
+      return `${accion("draw")}\n\n${selectionBlock(note.content, input.selection)}`;
     case "ask":
       return `${input.question}\n\n${selectionBlock(note.content, input.selection)}`;
     case "chat":
       return input.message;
     case "reply":
-      return `${commentBlock(findComment(note.comments, input.commentId))}\n\nResponde al último mensaje con reply_comment.`;
+      return `${commentBlock(findComment(note.comments, input.commentId))}\n\n${accion("reply")}`;
     case "apply": {
       const comment = findComment(note.comments, input.commentId);
       const suggestion = comment.suggestion === undefined ? "" : `\n<sugerencia>\n${comment.suggestion}\n</sugerencia>`;
-      return `${commentBlock(comment)}${suggestion}\n\nAplica esta sugerencia con el cambio mínimo y responde en el hilo qué hiciste.`;
+      return `${commentBlock(comment)}${suggestion}\n\n${accion("apply")}`;
     }
     default: {
       const _exhaustive: never = input;

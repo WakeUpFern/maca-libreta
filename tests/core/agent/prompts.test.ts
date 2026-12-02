@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { TurnInput } from "../../../src/core/agent/events";
 import { DRAWING_EXAMPLES, DRAWING_GUIDE, actionMessage, systemPrompt } from "../../../src/core/agent/prompts";
 import { checkLayout } from "../../../src/core/svg-layout";
 import { sanitizeSvg } from "../../../src/core/svg-sanitize";
@@ -65,5 +66,42 @@ describe("actionMessage", () => {
     );
     expect(message).toContain("<contexto>");
     expect(message).toContain("contexto único: dos tres");
+  });
+});
+
+describe("instantáneas de los prompts (congeladas antes de mover los textos al ticket 027)", () => {
+  const modes = ["comment", "write", "apply"] as const;
+  it.each(modes.flatMap((mode) => [[mode, ""], [mode, "Tutéame."]] as const))(
+    "systemPrompt(%s, instrucciones=%j)",
+    (mode, instructions) => {
+      expect(systemPrompt(mode, instructions)).toMatchSnapshot();
+    },
+  );
+
+  const content = "uno dos tres. fin";
+  const selection = { text: "fin", range: { from: content.length - 3, to: content.length } };
+  const comment = {
+    id: "c_01ARZ3NDEKTSV4RRFFQ69G5FAV",
+    anchor: { exact: "dos tres", prefix: "uno ", suffix: ". fin" },
+    author: "Maca",
+    kind: "suggestion" as const,
+    status: "open" as const,
+    suggestion: "dos y tres",
+    thread: [{ author: "Maca", body: "¿Qué quise decir?", at: "2026-01-01T00:00:00.000Z" }],
+    createdAt: "2026-01-01T00:00:00.000Z",
+  };
+  const inputs: TurnInput[] = [
+    { action: "review", path: "n.md" },
+    { action: "explain", path: "n.md", selection },
+    { action: "challenge", path: "n.md", selection },
+    { action: "deepen", path: "n.md", selection },
+    { action: "draw", path: "n.md", selection },
+    { action: "ask", path: "n.md", question: "¿Y si no?", selection },
+    { action: "chat", path: "n.md", message: "Hola" },
+    { action: "reply", path: "n.md", commentId: comment.id },
+    { action: "apply", path: "n.md", commentId: comment.id },
+  ];
+  it.each(inputs.map((input) => [input.action, input] as const))("actionMessage(%s)", (_action, input) => {
+    expect(actionMessage(input, { content, comments: [comment] })).toMatchSnapshot();
   });
 });

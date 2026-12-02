@@ -453,6 +453,8 @@ Tras cada operación exitosa, los comentarios y dibujos se reanclan contra el nu
 
 En `src/core/agent/prompts.ts`. El prompt final es: base común + bloque del modo + instrucciones de la nota + mensaje de la acción.
 
+Los textos de §8.1–§8.5 viven en `src/core/agent/comportamiento/*.md` (`base.md`, `comentar.md`, `escribir.md`, `dibujo.md`, `instrucciones-nota.md`, `acciones.md`) y los carga `src/core/agent/comportamiento.ts` (`cargarComportamiento`, `parseAcciones`). Se leen con `fs` desde `process.cwd()` y `next.config.mjs` los incluye en la imagen con `outputFileTracingIncludes`. Los ejemplos SVG de la guía de dibujo siguen en TypeScript.
+
 ### 8.1 Base común
 
 ```

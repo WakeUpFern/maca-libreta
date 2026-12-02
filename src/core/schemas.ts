@@ -166,6 +166,15 @@ export const NoteSettings = z.object({
 });
 export type NoteSettings = z.infer<typeof NoteSettings>;
 
+export const RouterConfig = z
+  .object({
+    kind: z.enum(["off", "laya", "jev"]).default("off"),
+    threshold: z.number().min(0.5).max(0.99).default(0.6),
+    timeoutMs: z.number().int().min(100).max(60_000).optional(),
+  })
+  .strict();
+export type RouterConfig = z.infer<typeof RouterConfig>;
+
 // ---- Config global (.notes-app/config.json) — NUNCA contiene secretos ----
 export const AppConfig = z
   .object({
@@ -176,6 +185,7 @@ export const AppConfig = z
     autosaveCommitSeconds: z.number().int().min(5).max(3600).default(30),
     maxAgentSteps: z.number().int().min(1).max(20).default(8),
     generation: z.record(z.string().min(3).max(233), GenerationParams).default({}),
+    router: RouterConfig.default({ kind: "off", threshold: 0.6 }),
   })
   .strict()
   .superRefine((config, ctx) => {

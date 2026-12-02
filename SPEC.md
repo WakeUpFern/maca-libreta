@@ -832,3 +832,15 @@ La interfaz (011–015) sigue `docs/diseno/guia-febacode.md`.
 | 038 | Disparo por diff: autosave → router → turno `think` | Opus (transversal) | 029, 031, 037 | 034 |
 | 039 | Registro de decisiones y exportación para `fit` | Sonnet | 038 | 040 |
 | 040 | UI de la proactividad | Sonnet | 038 | 039 |
+
+## 16. Router del buddy
+
+`src/core/router/` decide si Maca interviene tras un cambio guardado. No decide cuándo se llama (038).
+
+- **Interfaz.** `DecisionRouter { name, decide(input, signal?) }` con `RouterInput { diff, persona, memoria, notePath }` y `RouterDecision { intervene, how, confidence, route, reason, raw? }`. `how` es `explicar | cuestionar | dibujar | sugerir | callar`.
+- **Implementaciones.** `layaRouter` (key opcional) y `jevRouter` (key obligatoria) comparten cliente HTTP: `POST {url}/v1/systemone` con `{ state, questions }` y `Authorization: Bearer <key>` solo si hay clave. Esquemas de petición y respuesta en `docs/router/laya-spike.md` §6. El cliente de Jev sigue el protocolo documentado y solo se probó con `fetch` falso (el spike no tuvo clave real). `state` sale de `buildState` (diff recortado conservando el inicio, máx. 6000 caracteres, más persona y memoria). `questions` sale de `buddyQuestions()` (`intervenir`: `noul`; `como`: `choice`).
+- **Respuesta validada con Zod.** `{ answers: { intervenir: { type: "noul", noul, ... }, como: { type: "choice", choice, probabilities, answer_confidence?, abstain?, route?, prediction_set? } } }`. El encoder de `laya-serve` no devuelve `abstain`, `route` ni `prediction_set`: son opcionales.
+- **Silencio por defecto.** Error de red, HTTP no 2xx, JSON o esquema inválido, `timeoutMs` vencido (default 3000), `abstain: true` o `route: "review"` (en cualquiera de las dos respuestas) dan `intervene: false`, `how: "callar"` y un `reason` explicativo.
+- **Regla de decisión.** `intervene` es true solo si `como.choice` es una de las cinco claves y no es `callar`, **y** `como.answer_confidence >= threshold` (default 0.6), **y** no hay `abstain` ni `route: "review"`. Sin `answer_confidence`, calla. `noul` de `intervenir` queda en `confidence` como señal secundaria, sin umbral: el encoder no la separa en frío (spike 035). El umbral es un punto de partida conservador, no está calibrado.
+- **Config.** `AppConfig.router = { kind: "off" | "laya" | "jev" (default "off"), threshold: 0.5–0.99 (default 0.6), timeoutMs? }`. URL y key salen de `MACA_ROUTER_URL` y `MACA_ROUTER_KEY`, nunca del config. `routerFromConfig` devuelve `null` si está apagado, falta la URL, o falta la key con `jev`.
+- **Secretos.** La key no sale en logs, en `reason` ni en `raw` (`redact`).

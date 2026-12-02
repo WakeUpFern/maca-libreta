@@ -518,6 +518,7 @@ function defaultConfig(user: Person): AppConfig {
     autosaveCommitSeconds: 30,
     maxAgentSteps: 8,
     generation: {},
+    router: { kind: "off", threshold: 0.7 },
   };
 }
 

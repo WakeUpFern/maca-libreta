@@ -1,6 +1,6 @@
 # 038 — Disparo por diff: autosave, router y turno `think`
 
-**Estado:** pendiente
+**Estado:** aprobado
 **Modelo asignado:** opus (transversal: autosave, turnos, mutex y eventos fuera de una petición)
 **Historial:** —
 **Plan:** `docs/plan-buddy.md`, meta 3, supuestos S21, S22 y S26

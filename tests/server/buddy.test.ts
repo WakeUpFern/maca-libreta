@@ -8,9 +8,9 @@ import { GET as getBuddyEvents } from "../../src/app/api/buddy/events/route";
 import { type BuddyEvent, BuddyEventSchema } from "../../src/core/agent/events";
 import { makeReanchorHook } from "../../src/core/note-view";
 import { type NotesRepo, openNotesRepo, type UserCommit } from "../../src/core/notes-repo";
-import type { DecisionRouter, RouterDecision, RouterInput } from "../../src/core/router";
+import { buildState, createDecisionLog, type DecisionLog, type DecisionRouter, type RouterDecision, type RouterInput } from "../../src/core/router";
 import { AppConfig } from "../../src/core/schemas";
-import { buddyEventsResponse, buddyHub, type BuddyTrigger, startBuddy, type ThinkRequest } from "../../src/server/buddy";
+import { buddyEventsResponse, buddyHub, type BuddyTrigger, type CreatedComment, startBuddy, type ThinkRequest } from "../../src/server/buddy";
 import { type AppContext, setContext } from "../../src/server/context";
 import { runProactiveThink } from "../../src/server/turns";
 import { CONFIG, request, scripted, USER } from "../api/helpers";
@@ -53,7 +53,13 @@ function fakeRouter(answer: (input: RouterInput) => Promise<RouterDecision>) {
   return { router, calls };
 }
 
-function setup(opts: { router: DecisionRouter; enabled?: boolean; cooldownMinutes?: number }) {
+function setup(opts: {
+  router: DecisionRouter;
+  enabled?: boolean;
+  cooldownMinutes?: number;
+  decisions?: DecisionLog;
+  created?: CreatedComment[];
+}) {
   const decisions: BuddyEvent[] = [];
   const thinks: ThinkRequest[] = [];
   let clock = 1_000_000;
@@ -64,7 +70,9 @@ function setup(opts: { router: DecisionRouter; enabled?: boolean; cooldownMinute
     config: () => config,
     runThink: async (req) => {
       thinks.push(req);
+      return opts.created;
     },
+    decisions: opts.decisions,
     publish: (_path, event) => decisions.push(event),
     now: () => clock,
   });
@@ -255,6 +263,52 @@ describe("startBuddy: reglas en orden", () => {
     await vi.waitFor(() => expect(seen).toHaveLength(1), { timeout: 5000 });
     expect(t.decisions).toEqual([]);
     expect(calls).toEqual([]);
+  });
+});
+
+describe("registro de decisiones del router", () => {
+  it("una intervención queda pending con los comentarios del turno y el estado exacto que vio el router", async () => {
+    const decisions = createDecisionLog({ repo, author: USER });
+    const { router, calls } = fakeRouter(async () => YES);
+    const t = setup({ router, decisions, created: [{ id: "c_1", passage: LINE }] });
+    t.buddy.onUserCommit(trigger());
+    await vi.waitFor(async () => expect(await decisions.list()).toHaveLength(1));
+    const [record] = await decisions.list();
+    expect(record).toMatchObject({
+      notePath: NOTE,
+      state: buildState(calls[0] as RouterInput),
+      decision: { how: "cuestionar", route: "auto" },
+      commentIds: ["c_1"],
+      passages: { c_1: LINE },
+      outcome: "pending",
+    });
+  });
+
+  it("cuando el router calla queda silent y sin comentarios", async () => {
+    const decisions = createDecisionLog({ repo, author: USER });
+    const { router } = fakeRouter(async () => NO);
+    const t = setup({ router, decisions });
+    t.buddy.onUserCommit(trigger());
+    await vi.waitFor(async () => expect(await decisions.list()).toHaveLength(1));
+    expect((await decisions.list())[0]).toMatchObject({ outcome: "silent", commentIds: [] });
+  });
+
+  it("si think no crea comentarios, la decisión queda silent", async () => {
+    const decisions = createDecisionLog({ repo, author: USER });
+    const { router } = fakeRouter(async () => YES);
+    const t = setup({ router, decisions, created: [] });
+    t.buddy.onUserCommit(trigger());
+    await vi.waitFor(async () => expect(await decisions.list()).toHaveLength(1));
+    expect((await decisions.list())[0]?.outcome).toBe("silent");
+  });
+
+  it("las reglas previas al router (apagado, cambio pequeño, enfriamiento) no registran nada", async () => {
+    const decisions = createDecisionLog({ repo, author: USER });
+    const { router } = fakeRouter(async () => YES);
+    const t = setup({ router, decisions, enabled: false });
+    t.buddy.onUserCommit(trigger());
+    await vi.waitFor(() => expect(t.decisions).toHaveLength(1));
+    expect(await decisions.list()).toEqual([]);
   });
 });
 

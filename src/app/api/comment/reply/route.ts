@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { updateComment } from "../../../../server/comments";
 import { getContext } from "../../../../server/context";
+import { markOutcome } from "../../../../server/decisions";
 import { idParam, json, notePathParam, readJson, route } from "../../../../server/http";
 import { startTurn } from "../../../../server/turns";
 
@@ -18,6 +19,7 @@ export const POST = route(async (request) => {
     ...current,
     thread: [...current.thread, { author: context.config.user.name, body, at: new Date().toISOString() }],
   }));
+  await markOutcome(context, path, id, "replied");
   if (!askAi) return json(comment);
   return startTurn(request, { action: "reply", path, commentId: id });
 });

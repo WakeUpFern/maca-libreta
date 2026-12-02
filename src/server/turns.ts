@@ -4,6 +4,7 @@ import type { RateWaitSink } from "../core/rate-limit";
 import { runTurn } from "../core/agent/turn";
 import type { TurnRequest } from "../core/schemas";
 import { type AppContext, chooseModel, getContext } from "./context";
+import { markOutcome } from "./decisions";
 import { HttpError } from "./http";
 import { readComments, readSettings, requireComment } from "./notes";
 import { sseResponse } from "./sse";
@@ -40,8 +41,25 @@ async function prepareTurn(context: AppContext, input: TurnInput): Promise<Run> 
   const waits: RateWaitSink = {};
   const { ref, model } = await chooseModel(context, settings.model, input, waits);
   const memory = await memorySetup(context, input);
-  return (emit, signal) =>
-    runTurn({ repo: context.repo, input, model, modelRef: ref, config: memory.config, signal, emit, waits, memoryModel: memory.model });
+  return async (emit, signal) => {
+    let ok = false;
+    const result = await runTurn({
+      repo: context.repo,
+      input,
+      model,
+      modelRef: ref,
+      config: memory.config,
+      signal,
+      emit: (event) => {
+        if (event.type === "turn.end") ok = event.status === "ok";
+        emit(event);
+      },
+      waits,
+      memoryModel: memory.model,
+    });
+    if (ok && input.action === "apply") await markOutcome(context, input.path, input.commentId, "accepted");
+    return result;
+  };
 }
 
 /** Modelo de la consolidación (§9.7): el de Ajustes si hay uno; si no se puede resolver, el turno sigue sin consolidar. */

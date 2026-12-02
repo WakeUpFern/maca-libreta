@@ -3,6 +3,7 @@ import { jevRouter } from "./jev";
 import { layaRouter } from "./laya";
 import type { DecisionRouter } from "./types";
 
+export * from "./decision-log";
 export { SILENT } from "./http";
 export { buddyQuestions, buildState } from "./questions";
 export { layaRouter, jevRouter };

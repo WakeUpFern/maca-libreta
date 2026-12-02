@@ -2,13 +2,15 @@ import type { BuddyDecisionEvent, BuddyEvent } from "../core/agent/events";
 import { memoryPathOf, PERSONA_PATH } from "../core/context-files";
 import { log as defaultLog } from "../core/log";
 import type { NotesRepo } from "../core/notes-repo";
-import { type DecisionRouter, routerFromConfig, SILENT } from "../core/router";
+import { buildState, type DecisionLog, type DecisionRouter, type RouterDecision, routerFromConfig, SILENT } from "../core/router";
 import type { AppConfig, Range, TurnRequest } from "../core/schemas";
 import type { AppContext } from "./context";
+import { decisionLogOf } from "./decisions";
 import { frame } from "./sse";
 import { runProactiveThink } from "./turns";
 
 export type BuddyTrigger = { notePath: string; sha: string; diff: string };
+export type CreatedComment = { id: string; passage: string };
 export type ThinkRequest = Extract<TurnRequest, { action: "think" }>;
 
 export const MIN_CHANGED_CHARS = 40;
@@ -107,7 +109,8 @@ function largestChange(diff: string, content: string): { text: string; range: Ra
 export function startBuddy(deps: {
   repo: NotesRepo;
   router: DecisionRouter;
-  runThink: (req: ThinkRequest) => Promise<void>;
+  runThink: (req: ThinkRequest) => Promise<CreatedComment[] | void>;
+  decisions?: DecisionLog;
   config: () => Pick<AppConfig, "buddy">;
   publish?: Publish;
   now?: () => number;
@@ -133,24 +136,48 @@ export function startBuddy(deps: {
     }
   };
 
-  async function decide(trigger: BuddyTrigger): Promise<Decision> {
+  type Routed = { state: string; answer: RouterDecision };
+  type Verdict = { decision: Decision; routed?: Routed };
+
+  async function decide(trigger: BuddyTrigger): Promise<Verdict> {
     const { buddy } = deps.config();
-    if (!buddy.enabled) return quiet("proactividad apagada");
-    if (repo.turnInProgress()) return quiet("hay un turno en curso");
+    if (!buddy.enabled) return { decision: quiet("proactividad apagada") };
+    if (repo.turnInProgress()) return { decision: quiet("hay un turno en curso") };
     const changed = changedChars(trigger.diff);
-    if (changed < MIN_CHANGED_CHARS) return quiet(`cambio pequeño (${changed} caracteres)`);
-    if (coolingDown(trigger.notePath)) return quiet(`enfriamiento de ${buddy.cooldownMinutes} min`);
+    if (changed < MIN_CHANGED_CHARS) return { decision: quiet(`cambio pequeño (${changed} caracteres)`) };
+    if (coolingDown(trigger.notePath)) return { decision: quiet(`enfriamiento de ${buddy.cooldownMinutes} min`) };
     try {
       const [persona, memoria] = await Promise.all([readOrEmpty(PERSONA_PATH), readOrEmpty(memoryPathOf(trigger.notePath))]);
-      const decision = await router.decide({ diff: trigger.diff, persona, memoria, notePath: trigger.notePath }, abort.signal);
-      return { intervene: decision.intervene, how: decision.how, confidence: decision.confidence, reason: decision.reason };
+      const input = { diff: trigger.diff, persona, memoria, notePath: trigger.notePath };
+      const answer = await router.decide(input, abort.signal);
+      return {
+        decision: { intervene: answer.intervene, how: answer.how, confidence: answer.confidence, reason: answer.reason },
+        routed: { state: buildState(input), answer },
+      };
     } catch (error) {
-      return quiet(`${router.name}: ${errorMessage(error)}`);
+      return { decision: quiet(`${router.name}: ${errorMessage(error)}`) };
+    }
+  }
+
+  async function remember(trigger: BuddyTrigger, routed: Routed | undefined, created: CreatedComment[]): Promise<void> {
+    if (!deps.decisions || !routed) return;
+    try {
+      await deps.decisions.record({
+        notePath: trigger.notePath,
+        state: routed.state,
+        decision: routed.answer,
+        commentIds: created.map((comment) => comment.id),
+        passages: Object.fromEntries(created.map((comment) => [comment.id, comment.passage])),
+        silent: created.length === 0,
+      });
+    } catch (error) {
+      log.error("no se pudo registrar la decisión del router", { notePath: trigger.notePath, message: errorMessage(error) });
     }
   }
 
   async function handle(trigger: BuddyTrigger): Promise<void> {
-    let decision = await decide(trigger);
+    const verdict = await decide(trigger);
+    let { decision } = verdict;
     if (decision.intervene && decision.how !== "callar") {
       if (abort.signal.aborted) decision = quiet("buddy detenido");
       else if (coolingDown(trigger.notePath)) decision = quiet(`enfriamiento de ${deps.config().buddy.cooldownMinutes} min`);
@@ -159,13 +186,19 @@ export function startBuddy(deps: {
     const { how } = decision;
     if (!decision.intervene || how === "callar") {
       log.info("buddy calla", { notePath: trigger.notePath, sha: trigger.sha, reason: decision.reason });
+      await remember(trigger, verdict.routed, []);
       return;
     }
     lastIntervention.set(trigger.notePath, now());
     log.info("buddy interviene", { notePath: trigger.notePath, sha: trigger.sha, how, reason: decision.reason });
     const { content } = await repo.readNote(trigger.notePath);
     const selection = largestChange(trigger.diff, content);
-    await deps.runThink({ action: "think", path: trigger.notePath, hint: how, ...(selection ? { selection } : {}) });
+    let created: CreatedComment[] = [];
+    try {
+      created = (await deps.runThink({ action: "think", path: trigger.notePath, hint: how, ...(selection ? { selection } : {}) })) ?? [];
+    } finally {
+      await remember(trigger, verdict.routed, created);
+    }
   }
 
   const unsubscribe = repo.onUserCommit((trigger) => onUserCommit(trigger));
@@ -250,7 +283,15 @@ export function ensureBuddy(context: AppContext): void {
       router: configRouter(context),
       config: () => context.config,
       publish: hub.publish,
-      runThink: (req) => runProactiveThink(context, req, (event) => hub.publish(req.path, event)),
+      decisions: decisionLogOf(context),
+      runThink: async (req) => {
+        const created: CreatedComment[] = [];
+        await runProactiveThink(context, req, (event) => {
+          if (event.type === "comment.created") created.push({ id: event.comment.id, passage: event.comment.anchor.exact });
+          hub.publish(req.path, event);
+        });
+        return created;
+      },
     }),
   );
 }

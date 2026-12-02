@@ -1,6 +1,6 @@
 # 034 — Interfaz: contexto de carpeta y memoria visibles
 
-**Estado:** pendiente
+**Estado:** aprobado
 **Modelo asignado:** sonnet (varios componentes)
 **Historial:** —
 **Plan:** `docs/plan-buddy.md`, meta 2

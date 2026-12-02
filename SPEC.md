@@ -353,6 +353,23 @@ export const TurnRequest = z.discriminatedUnion("action", [
 | `GET /api/diff?path=&sha=` | `{ sha, patch: string, files: string[] }` (patch unificado) |
 | `POST /api/revert?path=` `{ sha }` | 200 `{ sha: <nuevo> }`, o 409 `{ error: { code: "revert_conflict" }, patch }` |
 
+`history` y `diff` incluyen también `<carpeta>/.maca/memoria.md` de la nota (commits `maca: memoria`, ticket 034); no incluyen `.notes-app/persona.md`.
+
+### 5.4b Memoria y buddy (tickets 034, 039, 040)
+
+| Método y ruta | Salida |
+| --- | --- |
+| `GET /api/memory?folder=` | `{ memory: string \| null, persona: string \| null }` (texto tal cual) |
+| `PUT /api/memory` `{ kind: "memory" \| "persona", folder, content }` | Escribe solo esos dos archivos (Zod estricto; 400 con cualquier otra ruta o campo). Commit del usuario; con `memory.personaInGit: false`, la persona se escribe sin commit. |
+| `POST /api/comment/unhelpful?path=&id=` | «Esto no ayudó»: marca `dismissed` la decisión del router que originó el comentario. 404 `decision_not_found` si el comentario no viene del router. No resuelve ni borra el comentario. |
+| `GET /api/router/dataset` | CSV `state,intervenir,como` para `laya fit` (solo decisiones `accepted`, `dismissed` y `replied`; ver `docs/router/afinar.md`) |
+| `GET /api/buddy/decisions?path=` | `{ decisions: { at, intervene, how, confidence, reason, commentIds, outcome }[] }` (últimas 20 registradas de la nota, solo lectura) |
+| `GET /api/buddy/status?kind=laya\|jev` | `{ kind, configured, reachable }`; Laya se sondea con `GET {MACA_ROUTER_URL}/health`, Jev no (`reachable: null`) |
+
+**Registro de decisiones (039).** `.notes-app/router/decisiones.jsonl`, ignorado por git (el vault lo agrega a su `.gitignore`), una línea por decisión en que el router sí contestó. Resultados: `pending`, `silent`, `replied`, `accepted`, `dismissed`, `ignored` (`pending` con 7 días o más). `passages` (opcional) guarda el texto original de cada pasaje comentado para saber si se editó antes de resolver.
+
+**Interfaz de la proactividad (040).** Pestaña «Maca proactiva» en Ajustes (interruptor, router, umbral, enfriamiento; aviso permanente de servicio externo al elegir Jev), «Maca está leyendo…» con subrayado del pasaje, etiqueta «Por iniciativa de Maca» con «Esto no ayudó» en los comentarios proactivos y panel «¿Por qué?» con las últimas 20 decisiones. Cliente: el turno se cierra en `turn.end`; `memory.updated` llega después como aviso aparte.
+
 ### 5.5 Modelos y config
 
 | Método y ruta | Salida |

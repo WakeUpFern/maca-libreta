@@ -1,6 +1,6 @@
 # 035 — Spike: Laya y Jev como router
 
-**Estado:** pendiente
+**Estado:** aprobado
 **Modelo asignado:** sonnet (investigación con decisiones; sin código de producto)
 **Historial:** —
 **Plan:** `docs/plan-buddy.md`, meta 3, supuesto S23

@@ -47,7 +47,10 @@ export const SILENT: (reason: string) => RouterDecision;
 ```
 
 - Respuesta validada con Zod. Respuesta inválida, error de red, `timeoutMs` (default 3000) vencido, `abstain` o `route: "review"` → `intervene: false`, `how: "callar"`, con `reason` que lo explique.
-- `intervene` es true solo si la probabilidad de `intervenir` ≥ `threshold` (config, default 0.7) **y** `route` es `auto` **y** `como` no es `callar`.
+- **Regla de decisión (ajustada tras el spike 035, §6).** El encoder de `laya-serve` no separa `intervenir` en frío (0–0.02 en los 10 diffs) y no devuelve `abstain`, `prediction_set` ni `route`: esos campos son opcionales en el esquema. `intervene` es true solo si `como.choice` ≠ `callar` **y** `como.answer_confidence` ≥ `threshold` (config, default 0.6) **y** no hay `abstain: true` ni `route: "review"` (cuando existen). La probabilidad de `intervenir` queda en `confidence` como señal secundaria, sin umbral. No presentar el umbral como calibrado.
+- `como.choice` debe ser una de las cinco claves enviadas; si no, callar.
+- Petición: `POST {url}/v1/systemone`, `Authorization: Bearer` solo si hay clave. Los esquemas Zod de petición y respuesta están en `docs/router/laya-spike.md` §6: úsalos tal cual.
+- Jev no se pudo probar con clave real en el spike: su cliente sigue el protocolo documentado y se prueba solo con `fetch` falso; márcalo así en el reporte.
 - La API key nunca sale en logs (`redact`).
 - `AppConfig` suma `router: { kind: "off" | "laya" | "jev" (default "off"), threshold: number (0.5–0.99, default 0.7), timeoutMs?: number }`. URL y key salen del entorno (`MACA_ROUTER_URL`, `MACA_ROUTER_KEY`), nunca del config.
 

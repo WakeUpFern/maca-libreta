@@ -146,3 +146,7 @@ Los tres primeros vienen de las decisiones abiertas de la propuesta de memoria; 
 - **Inyección por `AGENTS.md`.** Texto de carpetas importadas tiene poder de instrucción. Se mitiga mostrando qué se cargó y con el tope de tamaño.
 - **Memoria que se contradice.** El paso ADD/UPDATE/DELETE y el tope lo contienen; el commit propio permite revertir.
 - **Tono sin medición.** Una prueba no mide calidez. El ticket 028 trae un set de casos con rúbrica para revisar a mano con un modelo real antes y después.
+
+## Corrección tras el spike 035 (2026-12-01)
+
+`laya-serve` 0.5.10 solo sirve los encoders; `abstain`, `prediction_set` y `route` existen únicamente en el motor nuevo en proceso, que además cuesta ~1 s y ~5 GB en CPU. Se adopta `laya-multilingual` por `laya-serve` (224 ms, 1.6 GiB). En frío `intervenir` no separa, así que la decisión se toma con `como` y su confianza (tickets 036 y 037 ajustados). El motor nuevo se reevalúa con ≥100 filas etiquetadas. Detalle en `docs/router/laya-spike.md`.

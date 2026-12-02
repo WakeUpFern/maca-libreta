@@ -21,6 +21,8 @@ Levantar Laya como un contenedor aparte, opcional, solo visible para el servidor
 3. `.env.example`: `LAYA_API_KEY`, `MACA_ROUTER`, `MACA_ROUTER_URL`, `MACA_ROUTER_KEY`, con comentarios en español.
 4. `README.md`: sección «Maca proactiva (opcional)» con `docker compose --profile buddy up -d`, tamaño de descarga y RAM esperada.
 
+**Valores fijados por el spike (`docs/router/laya-spike.md` §1 y §6):** `laya==0.5.10`, puerto 8000, ruta de salud `/health`, `LAYA_MODELS=multilingual`, `LAYA_DEFAULT_MODEL=multilingual`, `LAYA_PRELOAD=1`, `LAYA_THREADS` = núcleos físicos, `HF_HOME` en el volumen `laya-cache`. Primer arranque: ~650 MB de descarga, ~1.6 GiB de RAM. Los pesos se descargan al primer arranque, no se hornean en la imagen. `laya-serve` no sirve el motor nuevo (0.8B): no se incluye.
+
 ## Criterios de aceptación
 
 - `docker compose config` y `docker compose --profile buddy config` válidos.

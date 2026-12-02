@@ -1,0 +1,297 @@
+import type { BuddyDecisionEvent, BuddyEvent } from "../core/agent/events";
+import { memoryPathOf, PERSONA_PATH } from "../core/context-files";
+import { log as defaultLog } from "../core/log";
+import type { NotesRepo } from "../core/notes-repo";
+import { type DecisionRouter, routerFromConfig, SILENT } from "../core/router";
+import type { AppConfig, Range, TurnRequest } from "../core/schemas";
+import type { AppContext } from "./context";
+import { frame } from "./sse";
+import { runProactiveThink } from "./turns";
+
+export type BuddyTrigger = { notePath: string; sha: string; diff: string };
+export type ThinkRequest = Extract<TurnRequest, { action: "think" }>;
+
+export const MIN_CHANGED_CHARS = 40;
+const SELECTION_MAX = 4000;
+const KEEPALIVE_MS = 25_000;
+
+type Decision = Omit<BuddyDecisionEvent, "type" | "notePath">;
+type Publish = (notePath: string, event: BuddyEvent) => void;
+
+const quiet = (reason: string): Decision => ({ intervene: false, how: "callar", confidence: 0, reason });
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function hunkLines(diff: string): string[] {
+  const all = diff.split("\n");
+  const first = all.findIndex((line) => line.startsWith("@@"));
+  return first === -1 ? [] : all.slice(first);
+}
+
+/** Caracteres de las líneas agregadas y quitadas del patch, sin encabezados ni el prefijo +/-. */
+function changedChars(diff: string): number {
+  let total = 0;
+  for (const line of hunkLines(diff)) {
+    if (line.startsWith("+") || line.startsWith("-")) total += line.length - 1;
+  }
+  return total;
+}
+
+type Block = { line: number; text: string };
+
+/** Bloques de líneas agregadas consecutivas, con su línea de inicio (1-based) en el texto nuevo. */
+function addedBlocks(diff: string): Block[] {
+  const blocks: Block[] = [];
+  let line = 0;
+  let current: { line: number; lines: string[] } | null = null;
+  const close = () => {
+    if (current) blocks.push({ line: current.line, text: current.lines.join("\n") });
+    current = null;
+  };
+  for (const raw of hunkLines(diff)) {
+    const header = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(raw);
+    if (header) {
+      close();
+      line = Number(header[1]);
+    } else if (raw.startsWith("+")) {
+      current ??= { line, lines: [] };
+      current.lines.push(raw.slice(1));
+      line++;
+    } else if (raw.startsWith("-") || raw.startsWith("\\")) {
+      continue;
+    } else {
+      close();
+      line++;
+    }
+  }
+  close();
+  return blocks;
+}
+
+function offsetOfLine(content: string, line: number): number {
+  let offset = 0;
+  for (let i = 1; i < line; i++) {
+    const next = content.indexOf("\n", offset);
+    if (next === -1) return content.length;
+    offset = next + 1;
+  }
+  return offset;
+}
+
+/** El bloque agregado más grande, anclado al texto actual de la nota (la ocurrencia más cercana a donde lo puso el diff). */
+function largestChange(diff: string, content: string): { text: string; range: Range } | undefined {
+  const candidates = addedBlocks(diff)
+    .map((block) => {
+      const start = block.text.length - block.text.trimStart().length;
+      return { text: block.text.trim(), expected: offsetOfLine(content, block.line) + start };
+    })
+    .filter((block) => block.text !== "")
+    .sort((a, b) => b.text.length - a.text.length);
+  const best = candidates[0];
+  if (!best) return undefined;
+  let text = best.text.slice(0, SELECTION_MAX);
+  if (/[\uD800-\uDBFF]$/.test(text)) text = text.slice(0, -1);
+  let from = -1;
+  for (let at = content.indexOf(text); at !== -1; at = content.indexOf(text, at + 1)) {
+    if (from === -1 || Math.abs(at - best.expected) < Math.abs(from - best.expected)) from = at;
+  }
+  return from === -1 ? undefined : { text, range: { from, to: from + text.length } };
+}
+
+/**
+ * Escucha los commits de autosave del repo y decide, regla por regla (§9.4), si Maca corre un turno `think`.
+ * Nada de esto bloquea el autosave: cada aviso se procesa en segundo plano y sus fallos solo van al log.
+ */
+export function startBuddy(deps: {
+  repo: NotesRepo;
+  router: DecisionRouter;
+  runThink: (req: ThinkRequest) => Promise<void>;
+  config: () => Pick<AppConfig, "buddy">;
+  publish?: Publish;
+  now?: () => number;
+  log?: typeof defaultLog;
+}): { onUserCommit(trigger: BuddyTrigger): void; stop(): void } {
+  const { repo, router } = deps;
+  const now = deps.now ?? Date.now;
+  const log = deps.log ?? defaultLog;
+  const publish = deps.publish ?? buddyHub().publish;
+  const abort = new AbortController();
+  const lastIntervention = new Map<string, number>();
+
+  const coolingDown = (notePath: string): boolean => {
+    const last = lastIntervention.get(notePath);
+    return last !== undefined && now() - last < deps.config().buddy.cooldownMinutes * 60_000;
+  };
+
+  const readOrEmpty = async (relPath: string): Promise<string> => {
+    try {
+      return (await repo.readVaultFile(relPath)) ?? "";
+    } catch {
+      return "";
+    }
+  };
+
+  async function decide(trigger: BuddyTrigger): Promise<Decision> {
+    const { buddy } = deps.config();
+    if (!buddy.enabled) return quiet("proactividad apagada");
+    if (repo.turnInProgress()) return quiet("hay un turno en curso");
+    const changed = changedChars(trigger.diff);
+    if (changed < MIN_CHANGED_CHARS) return quiet(`cambio pequeño (${changed} caracteres)`);
+    if (coolingDown(trigger.notePath)) return quiet(`enfriamiento de ${buddy.cooldownMinutes} min`);
+    try {
+      const [persona, memoria] = await Promise.all([readOrEmpty(PERSONA_PATH), readOrEmpty(memoryPathOf(trigger.notePath))]);
+      const decision = await router.decide({ diff: trigger.diff, persona, memoria, notePath: trigger.notePath }, abort.signal);
+      return { intervene: decision.intervene, how: decision.how, confidence: decision.confidence, reason: decision.reason };
+    } catch (error) {
+      return quiet(`${router.name}: ${errorMessage(error)}`);
+    }
+  }
+
+  async function handle(trigger: BuddyTrigger): Promise<void> {
+    let decision = await decide(trigger);
+    if (decision.intervene && decision.how !== "callar") {
+      if (abort.signal.aborted) decision = quiet("buddy detenido");
+      else if (coolingDown(trigger.notePath)) decision = quiet(`enfriamiento de ${deps.config().buddy.cooldownMinutes} min`);
+    }
+    publish(trigger.notePath, { type: "buddy.decision", notePath: trigger.notePath, ...decision });
+    const { how } = decision;
+    if (!decision.intervene || how === "callar") {
+      log.info("buddy calla", { notePath: trigger.notePath, sha: trigger.sha, reason: decision.reason });
+      return;
+    }
+    lastIntervention.set(trigger.notePath, now());
+    log.info("buddy interviene", { notePath: trigger.notePath, sha: trigger.sha, how, reason: decision.reason });
+    const { content } = await repo.readNote(trigger.notePath);
+    const selection = largestChange(trigger.diff, content);
+    await deps.runThink({ action: "think", path: trigger.notePath, hint: how, ...(selection ? { selection } : {}) });
+  }
+
+  const unsubscribe = repo.onUserCommit((trigger) => onUserCommit(trigger));
+
+  function onUserCommit(trigger: BuddyTrigger): void {
+    if (abort.signal.aborted) return;
+    handle(trigger).catch((error: unknown) => {
+      log.error("buddy falló", { notePath: trigger.notePath, sha: trigger.sha, message: errorMessage(error) });
+    });
+  }
+
+  return {
+    onUserCommit,
+    stop() {
+      unsubscribe();
+      abort.abort();
+    },
+  };
+}
+
+export type BuddyHub = {
+  publish: Publish;
+  subscribe(notePath: string, listener: (event: BuddyEvent) => void): () => void;
+};
+
+export function createBuddyHub(): BuddyHub {
+  const listeners = new Map<string, Set<(event: BuddyEvent) => void>>();
+  return {
+    publish(notePath, event) {
+      for (const listener of listeners.get(notePath) ?? []) {
+        try {
+          listener(event);
+        } catch (error) {
+          defaultLog.error("oyente del buddy falló", { notePath, message: errorMessage(error) });
+        }
+      }
+    },
+    subscribe(notePath, listener) {
+      const set = listeners.get(notePath) ?? new Set();
+      set.add(listener);
+      listeners.set(notePath, set);
+      return () => {
+        set.delete(listener);
+        if (set.size === 0 && listeners.get(notePath) === set) listeners.delete(notePath);
+      };
+    },
+  };
+}
+
+const hubKey = Symbol.for("maca-libreta.buddy-hub");
+const buddiesKey = Symbol.for("maca-libreta.buddies");
+type Holder = { [hubKey]?: BuddyHub; [buddiesKey]?: WeakMap<AppContext, ReturnType<typeof startBuddy>> };
+const holder = globalThis as Holder;
+
+/** Canal del proceso (también entre recargas de desarrollo y módulos de rutas distintos). */
+export function buddyHub(): BuddyHub {
+  holder[hubKey] ??= createBuddyHub();
+  return holder[hubKey];
+}
+
+/** El router de la config vigente en cada llamada; apagado o sin URL, calla. */
+function configRouter(context: AppContext): DecisionRouter {
+  return {
+    name: "config",
+    decide(input, signal) {
+      const router = routerFromConfig(context.config, process.env);
+      if (router === null) return Promise.resolve(SILENT(`router apagado o sin configurar (${context.config.router.kind})`));
+      return router.decide(input, signal);
+    },
+  };
+}
+
+/** Arranca el buddy de este contexto una sola vez. Lo llaman las rutas que preceden a un autosave o lo escuchan. */
+export function ensureBuddy(context: AppContext): void {
+  const buddies = (holder[buddiesKey] ??= new WeakMap());
+  if (buddies.has(context)) return;
+  const hub = buddyHub();
+  buddies.set(
+    context,
+    startBuddy({
+      repo: context.repo,
+      router: configRouter(context),
+      config: () => context.config,
+      publish: hub.publish,
+      runThink: (req) => runProactiveThink(context, req, (event) => hub.publish(req.path, event)),
+    }),
+  );
+}
+
+/** `GET /api/buddy/events?path=`: SSE con las decisiones y los turnos del buddy de una nota mientras la conexión siga abierta. */
+export function buddyEventsResponse(notePath: string, signal: AbortSignal): Response {
+  let cleanup: () => void = () => undefined;
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      const send = (chunk: Uint8Array) => {
+        try {
+          controller.enqueue(chunk);
+        } catch {
+          cleanup();
+        }
+      };
+      const unsubscribe = buddyHub().subscribe(notePath, (event) => send(frame(event)));
+      const keepalive = setInterval(() => send(new TextEncoder().encode(": ping\n\n")), KEEPALIVE_MS);
+      keepalive.unref();
+      cleanup = () => {
+        unsubscribe();
+        clearInterval(keepalive);
+        try {
+          controller.close();
+        } catch {
+          // ya cerrado
+        }
+      };
+      if (signal.aborted) cleanup();
+      else signal.addEventListener("abort", () => cleanup(), { once: true });
+      send(new TextEncoder().encode(": buddy\n\n"));
+    },
+    cancel() {
+      cleanup();
+    },
+  });
+  return new Response(stream, {
+    headers: {
+      "content-type": "text/event-stream; charset=utf-8",
+      "cache-control": "no-cache, no-transform",
+      connection: "keep-alive",
+    },
+  });
+}

@@ -33,6 +33,9 @@ export class RepoError extends Error {
 
 export type FileChange = { path: string; content: string | null };
 
+/** Un commit de autosave visto desde una nota: `diff` es el patch del `.md` solo, sin `.meta/`. */
+export type UserCommit = { notePath: string; sha: string; diff: string };
+
 export interface NotesRepo {
   readonly dir: string;
   listNotes(): Promise<{ path: string; updatedAt: string }[]>;
@@ -50,6 +53,10 @@ export interface NotesRepo {
   writeUntracked(files: FileChange[]): Promise<void>;
   /** Commit del usuario "docs: autosave" con todo lo pendiente; no-op si no hay cambios. Llama a beforeUserCommit antes. */
   flushUserChanges(): Promise<{ sha: string | null }>;
+  /** Avisa tras cada commit del temporizador de autosave (§9.4), una vez por nota que sigue en disco. Devuelve la baja. */
+  onUserCommit(listener: (commit: UserCommit) => void): () => void;
+  /** true mientras alguien tiene el mutex de turno (`withLock`). */
+  turnInProgress(): boolean;
   history(path: string, limit?: number): Promise<CommitInfo[]>;
   diff(sha: string, path: string): Promise<{ sha: string; patch: string; files: string[] }>;
   /** git revert de un commit de IA que toca la nota, su .meta/, la memoria de su carpeta o la persona; vacía cambios del usuario antes. Conflicto -> abort + RepoError revert_conflict con el patch en detail. */
@@ -99,6 +106,7 @@ class Repo implements NotesRepo {
   private turnHeld = false;
   private timer: NodeJS.Timeout | undefined;
   private closed = false;
+  private readonly commitListeners = new Set<(commit: UserCommit) => void>();
 
   constructor(private readonly options: Options, readonly dir: string) {}
 
@@ -224,17 +232,51 @@ class Repo implements NotesRepo {
     return paths;
   }
 
-  private async flushInner(): Promise<{ sha: string | null }> {
+  private async flushInner(): Promise<{ sha: string | null; notes: string[] }> {
     this.clearTimer();
     this.assertNotBusy();
     const changed = await this.changedPaths();
-    if (changed.length === 0) return { sha: null };
-    const extras = (await this.options.beforeUserCommit?.(changed.filter(isNotePath))) ?? [];
+    if (changed.length === 0) return { sha: null, notes: [] };
+    const notes = changed.filter(isNotePath);
+    const extras = (await this.options.beforeUserCommit?.(notes)) ?? [];
     await this.writeChanges(extras);
     await this.git.raw(["add", "-A"]);
-    if ((await this.git.raw(["diff", "--cached", "--name-only"])).trim() === "") return { sha: null };
+    if ((await this.git.raw(["diff", "--cached", "--name-only"])).trim() === "") return { sha: null, notes: [] };
     await this.git.raw(["commit", "--no-verify", "--no-gpg-sign", "-m", AUTOSAVE_MESSAGE]);
-    return { sha: await this.head() };
+    return { sha: await this.head(), notes };
+  }
+
+  private async userCommits(sha: string, notes: string[]): Promise<UserCommit[]> {
+    const commits: UserCommit[] = [];
+    for (const notePath of new Set(notes)) {
+      if (!(await this.exists(join(this.dir, notePath)))) continue;
+      const diff = await this.git.raw([LITERAL, "show", "--format=", "--patch", sha, "--", notePath]);
+      if (diff.trim() !== "") commits.push({ notePath, sha, diff });
+    }
+    return commits;
+  }
+
+  private notify(commits: UserCommit[]): void {
+    for (const commit of commits) {
+      for (const listener of this.commitListeners) {
+        try {
+          listener(commit);
+        } catch (error) {
+          log.error("oyente de autosave falló", { message: error instanceof Error ? error.message : String(error) });
+        }
+      }
+    }
+  }
+
+  private autosaveNow(): Promise<UserCommit[]> {
+    return this.enqueue(async () => {
+      const { sha, notes } = await this.flushInner();
+      if (sha === null || this.commitListeners.size === 0) return [];
+      return this.userCommits(sha, notes).catch((error: unknown) => {
+        log.error("no se pudo leer el diff del autosave", { message: error instanceof Error ? error.message : String(error) });
+        return [];
+      });
+    });
   }
 
   private clearTimer(): void {
@@ -247,10 +289,13 @@ class Repo implements NotesRepo {
     if (this.closed) return;
     const timer = setTimeout(() => {
       this.timer = undefined;
-      this.flushUserChanges().catch((error: unknown) => {
-        log.error("autosave falló", { message: error instanceof Error ? error.message : String(error) });
-        this.scheduleAutosave();
-      });
+      this.autosaveNow().then(
+        (commits) => this.notify(commits),
+        (error: unknown) => {
+          log.error("autosave falló", { message: error instanceof Error ? error.message : String(error) });
+          this.scheduleAutosave();
+        },
+      );
     }, this.options.autosaveCommitSeconds * 1000);
     timer.unref();
     this.timer = timer;
@@ -402,8 +447,18 @@ class Repo implements NotesRepo {
     return this.enqueue(() => this.writeChanges(files));
   }
 
-  flushUserChanges(): Promise<{ sha: string | null }> {
-    return this.enqueue(() => this.flushInner());
+  async flushUserChanges(): Promise<{ sha: string | null }> {
+    const { sha } = await this.enqueue(() => this.flushInner());
+    return { sha };
+  }
+
+  onUserCommit(listener: (commit: UserCommit) => void): () => void {
+    this.commitListeners.add(listener);
+    return () => this.commitListeners.delete(listener);
+  }
+
+  turnInProgress(): boolean {
+    return this.turnHeld;
   }
 
   async history(path: string, limit = 50): Promise<CommitInfo[]> {
@@ -531,6 +586,7 @@ function defaultConfig(user: Person): AppConfig {
     generation: {},
     router: { kind: "off", threshold: 0.7 },
     memory: { enabled: true, personaInGit: true },
+    buddy: { enabled: false, cooldownMinutes: 10 },
   };
 }
 

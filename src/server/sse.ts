@@ -2,7 +2,7 @@ import type { TurnEvent } from "../core/agent/events";
 
 const encoder = new TextEncoder();
 
-function frame(event: TurnEvent): Uint8Array {
+export function frame(event: { type: string }): Uint8Array {
   return encoder.encode(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
 }
 

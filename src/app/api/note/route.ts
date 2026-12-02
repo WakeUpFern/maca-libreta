@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { loadNoteView } from "../../../core/note-view";
+import { ensureBuddy } from "../../../server/buddy";
 import { getContext } from "../../../server/context";
 import { json, notePathParam, readJson, route } from "../../../server/http";
 
@@ -14,7 +15,9 @@ export const GET = route(async (request) => {
 });
 
 export const PUT = route(async (request) => {
-  const { repo } = await getContext();
+  const context = await getContext();
+  const { repo } = context;
+  ensureBuddy(context);
   const path = notePathParam(request);
   const body = await readJson(request, SaveNote);
   return json(await repo.saveNote(path, body.content, body.baseHash));

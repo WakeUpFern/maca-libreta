@@ -196,6 +196,77 @@ describe("saveNote y autosave", () => {
   });
 });
 
+describe("onUserCommit", () => {
+  type Seen = { notePath: string; sha: string; diff: string };
+
+  async function waitFor(check: () => boolean): Promise<void> {
+    const deadline = Date.now() + 5000;
+    while (!check() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20));
+  }
+
+  it("el commit del temporizador avisa una vez por nota con el diff del .md, sin .meta/ ni otros archivos", async () => {
+    await repo.close();
+    repo = await open({ autosaveCommitSeconds: 0.05 });
+    const a = await repo.createNote("a.md", "uno\n");
+    const b = await repo.createNote("sub/b.md", "bee\n");
+    const seen: Seen[] = [];
+    repo.onUserCommit((commit) => seen.push(commit));
+    await write("a.md.meta/comments.json", '{"version":1,"comments":[]}');
+    await write("suelto.txt", "x");
+    await repo.saveNote("sub/b.md", "bee\nzeta\n", b.hash);
+    await repo.saveNote("a.md", "uno\ndos\n", a.hash);
+    await waitFor(() => seen.length >= 2);
+
+    const head = (await git("rev-parse", "HEAD")).trim();
+    expect((await git("log", "-1", "--format=%s")).trim()).toBe("docs: autosave");
+    expect(seen.map((s) => s.notePath).sort()).toEqual(["a.md", "sub/b.md"]);
+    for (const commit of seen) expect(commit.sha).toBe(head);
+    const diffA = seen.find((s) => s.notePath === "a.md")!.diff;
+    expect(diffA).toContain("+dos");
+    expect(diffA).not.toContain("comments.json");
+    expect(diffA).not.toContain("suelto.txt");
+    expect(diffA).not.toContain("zeta");
+  });
+
+  it("flushUserChanges directo (turno, revert) no avisa, y la baja deja de avisar", async () => {
+    await repo.close();
+    repo = await open({ autosaveCommitSeconds: 0.05 });
+    const { hash } = await repo.createNote("a.md", "uno\n");
+    const seen: Seen[] = [];
+    const unsubscribe = repo.onUserCommit((commit) => seen.push(commit));
+    const saved = await repo.saveNote("a.md", "uno\ndos\n", hash);
+    expect((await repo.flushUserChanges()).sha).not.toBeNull();
+    unsubscribe();
+    const before = await git("rev-parse", "HEAD");
+    await repo.saveNote("a.md", "uno\ndos\ntres\n", saved.hash);
+    let after = before;
+    const deadline = Date.now() + 5000;
+    while (after === before && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 20));
+      after = await git("rev-parse", "HEAD");
+    }
+    await new Promise((r) => setTimeout(r, 50));
+    expect(after).not.toBe(before);
+    expect(seen).toEqual([]);
+  });
+
+  it("un oyente que lanza no tumba el autosave ni a los demás oyentes", async () => {
+    await repo.close();
+    repo = await open({ autosaveCommitSeconds: 0.05 });
+    const { hash } = await repo.createNote("a.md", "uno\n");
+    const seen: Seen[] = [];
+    repo.onUserCommit(() => {
+      throw new Error("boom");
+    });
+    repo.onUserCommit((commit) => seen.push(commit));
+    await repo.saveNote("a.md", "uno\ndos\n", hash);
+    await waitFor(() => seen.length > 0);
+    expect(seen).toHaveLength(1);
+    expect((await git("log", "-1", "--format=%s")).trim()).toBe("docs: autosave");
+    expect(await git("status", "--porcelain")).toBe("");
+  });
+});
+
 describe("renameNote y deleteNote", () => {
   it("renameNote mueve .md y .meta/ en el mismo commit", async () => {
     await repo.createNote("a.md", "x");
@@ -415,13 +486,16 @@ describe("withLock", () => {
   it("el segundo uso concurrente lanza turn_in_progress y el lock se libera siempre", async () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
+    expect(repo.turnInProgress()).toBe(false);
     const first = repo.withLock(() => gate.then(() => "uno"));
+    expect(repo.turnInProgress()).toBe(true);
     await rejectsWith(
       repo.withLock(async () => "dos"),
       "turn_in_progress",
     );
     release();
     expect(await first).toBe("uno");
+    expect(repo.turnInProgress()).toBe(false);
     await expect(
       repo.withLock(async () => {
         throw new Error("boom");

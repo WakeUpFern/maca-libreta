@@ -249,6 +249,12 @@ export const AppConfig = z.object({
     model: ModelRef.optional(),
     personaInGit: z.boolean().default(true),
   }).strict().default({ enabled: true, personaInGit: true }),
+  // Router del buddy (§16) y proactividad (§9.4).
+  router: RouterConfig.default({ kind: "off", threshold: 0.6 }),
+  buddy: z.object({
+    enabled: z.boolean().default(false), // S21: apagada por defecto
+    cooldownMinutes: z.number().min(0).max(1440).default(10), // S26
+  }).strict().default({ enabled: false, cooldownMinutes: 10 }),
 }).strict(); // .strict() rechaza llaves extra, p. ej. un "apiKey" pegado a mano
 
 // ---- Nota tal como la entrega la API ----
@@ -569,6 +575,34 @@ En modo comentar, el paso 5 nunca incluye el `.md` (la barrera de 7.3 lo garanti
 - `PUT /api/note` escribe a disco y reinicia un temporizador de `autosaveCommitSeconds`.
 - Al vencer, el servidor reancla comentarios y dibujos contra el texto nuevo, actualiza `comments.json`/`drawings.json` si cambió algún ancla o estado, y hace un commit del usuario con todo junto.
 - El temporizador también se dispara al apagar el servidor (`SIGINT`/`SIGTERM`).
+- Gancho `NotesRepo.onUserCommit(listener)` (ticket 038): tras cada commit **del temporizador** (no el de `close()`, el paso 2 de 9.3 ni el de antes de revertir), avisa una vez por nota del commit que siga en disco con `UserCommit { notePath, sha, diff }`; `diff` es el patch de `git show` del `.md` solo, sin `.meta/`. Devuelve la baja. Los oyentes corren fuera de la cola del repo; si uno lanza, se registra y el autosave sigue. `NotesRepo.turnInProgress()` dice si alguien tiene el mutex de turno.
+
+**Proactividad (buddy, ticket 038).** `src/server/buddy.ts`:
+
+```ts
+export type BuddyTrigger = { notePath: string; sha: string; diff: string };
+export function startBuddy(deps: {
+  repo: NotesRepo; router: DecisionRouter;
+  runThink: (req: Extract<TurnRequest, { action: "think" }>) => Promise<void>;
+  config: () => Pick<AppConfig, "buddy">;
+  publish?: (notePath: string, event: BuddyEvent) => void; // default: el canal del proceso
+  now?: () => number; log?: typeof log;
+}): { onUserCommit(trigger: BuddyTrigger): void; stop(): void };
+```
+
+`startBuddy` se suscribe a `repo.onUserCommit`; `onUserCommit` no bloquea (procesa en segundo plano y sus fallos solo van al log). Reglas en orden; la primera que aplica calla con esa razón:
+
+1. `config.buddy.enabled` es false (default, S21): «proactividad apagada». No se llama al router.
+2. `repo.turnInProgress()`: «hay un turno en curso».
+3. El diff tiene menos de 40 caracteres cambiados (suma de las líneas `+` y `-` de los hunks, sin el prefijo): «cambio pequeño (N caracteres)».
+4. Hubo una intervención proactiva en esa nota hace menos de `config.buddy.cooldownMinutes` (default 10, S26): «enfriamiento de N min». La marca se pone al decidir intervenir; se vuelve a mirar tras la respuesta del router, así que dos avisos simultáneos de una nota intervienen una vez.
+5. El router (§16) dice no, o lanza (`<router>: <mensaje>`; S22).
+
+Si interviene: `runThink({ action: "think", path, hint: decision.how, selection? })`. `selection` es el bloque de líneas agregadas más largo del diff (sin espacios en los bordes, máx. 4000 caracteres), anclado a la ocurrencia en el texto actual más cercana a la línea que da el hunk; si ya no está en la nota, va sin `selection` (nota completa). Al router le llegan el diff, `.notes-app/persona.md` y `<carpeta>/.maca/memoria.md` (vacíos si faltan).
+
+Cada aviso publica `buddy.decision` `{ type, notePath, intervene, how, confidence, reason }` (`BuddyDecisionEventSchema`, sin `turnId`), también cuando calla. En el servidor, `ensureBuddy(context)` arranca un buddy por contexto (lo llaman `PUT /api/note` y `GET /api/buddy/events`); su router es `routerFromConfig` con la config vigente en cada llamada (apagado → calla), y `runThink` es `runProactiveThink` (`src/server/turns.ts`): las mismas validaciones y modelo que `POST /api/turn`, sin `AbortSignal`, con los eventos del turno publicados en el canal de la nota. Si entre la decisión y el turno empezó otro, `runTurn` lanza `turn_in_progress` y el buddy solo lo registra.
+
+`GET /api/buddy/events?path=` → SSE (`BuddyEventSchema` = `buddy.decision` o los eventos de §6 de los turnos del buddy) mientras la conexión siga abierta; 400 si la ruta no es una nota. Envía `: ping` cada 25 s. El canal vive en memoria del proceso (`buddyHub()`); lo que pasa sin nadie escuchando se pierde (el commit queda en el historial).
 
 ### 9.5 Revertir
 
@@ -889,7 +923,7 @@ La interfaz (011–015) sigue `docs/diseno/guia-febacode.md`.
 
 ## 16. Router del buddy
 
-`src/core/router/` decide si Maca interviene tras un cambio guardado. No decide cuándo se llama (038).
+`src/core/router/` decide si Maca interviene tras un cambio guardado. Cuándo se llama y qué pasa después lo decide el buddy (§9.4, ticket 038): solo tras un commit del temporizador de autosave, con la proactividad activada (`AppConfig.buddy.enabled`), sin turno en curso, con 40 caracteres cambiados o más y fuera del enfriamiento de la nota. Si dice que sí, el buddy corre un turno `think` con `hint: how`.
 
 - **Interfaz.** `DecisionRouter { name, decide(input, signal?) }` con `RouterInput { diff, persona, memoria, notePath }` y `RouterDecision { intervene, how, confidence, route, reason, raw? }`. `how` es `explicar | cuestionar | dibujar | sugerir | callar`.
 - **Implementaciones.** `layaRouter` (key opcional) y `jevRouter` (key obligatoria) comparten cliente HTTP: `POST {url}/v1/systemone` con `{ state, questions }` y `Authorization: Bearer <key>` solo si hay clave. Esquemas de petición y respuesta en `docs/router/laya-spike.md` §6. El cliente de Jev sigue el protocolo documentado y solo se probó con `fetch` falso (el spike no tuvo clave real). `state` sale de `buildState` (diff recortado conservando el inicio, máx. 6000 caracteres, más persona y memoria). `questions` sale de `buddyQuestions()` (`intervenir`: `noul`; `como`: `choice`).
@@ -897,4 +931,5 @@ La interfaz (011–015) sigue `docs/diseno/guia-febacode.md`.
 - **Silencio por defecto.** Error de red, HTTP no 2xx, JSON o esquema inválido, `timeoutMs` vencido (default 3000), `abstain: true` o `route: "review"` (en cualquiera de las dos respuestas) dan `intervene: false`, `how: "callar"` y un `reason` explicativo.
 - **Regla de decisión.** `intervene` es true solo si `como.choice` es una de las cinco claves y no es `callar`, **y** `como.answer_confidence >= threshold` (default 0.6), **y** no hay `abstain` ni `route: "review"`. Sin `answer_confidence`, calla. `noul` de `intervenir` queda en `confidence` como señal secundaria, sin umbral: el encoder no la separa en frío (spike 035). El umbral es un punto de partida conservador, no está calibrado.
 - **Config.** `AppConfig.router = { kind: "off" | "laya" | "jev" (default "off"), threshold: 0.5–0.99 (default 0.6), timeoutMs? }`. URL y key salen de `MACA_ROUTER_URL` y `MACA_ROUTER_KEY`, nunca del config. `routerFromConfig` devuelve `null` si está apagado, falta la URL, o falta la key con `jev`.
+- **Proactividad.** `AppConfig.buddy = { enabled (default false), cooldownMinutes (default 10) }`, editable con `PUT /api/config`. Las decisiones llegan a la interfaz por `GET /api/buddy/events?path=` (§9.4).
 - **Secretos.** La key no sale en logs, en `reason` ni en `raw` (`redact`).

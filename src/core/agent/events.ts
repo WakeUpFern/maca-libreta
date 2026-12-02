@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { BuddyHow } from "../router/types";
 import { Anchor, Comment, ModelRef, Range, ThreadMessage, type TurnRequest, Usage } from "../schemas";
 
 export const TurnAction = z.enum(["review", "explain", "challenge", "deepen", "draw", "ask", "chat", "think", "reply", "apply"]);
@@ -40,6 +41,21 @@ export const TurnEventSchema = z.discriminatedUnion("type", [
   event("memory.updated", { sha: z.string(), applied: z.number().int().min(1) }),
 ]);
 export type TurnEvent = z.infer<typeof TurnEventSchema>;
+
+/** Lo que decidió el buddy tras un autosave (§9.4): se emite siempre, también cuando calla. No pertenece a un turno. */
+export const BuddyDecisionEventSchema = z.object({
+  type: z.literal("buddy.decision"),
+  notePath: z.string(),
+  intervene: z.boolean(),
+  how: BuddyHow,
+  confidence: z.number(),
+  reason: z.string(),
+});
+export type BuddyDecisionEvent = z.infer<typeof BuddyDecisionEventSchema>;
+
+/** Eventos del canal `GET /api/buddy/events?path=`: decisiones del buddy y los eventos de sus turnos `think`. */
+export const BuddyEventSchema = z.union([BuddyDecisionEventSchema, TurnEventSchema]);
+export type BuddyEvent = z.infer<typeof BuddyEventSchema>;
 
 export type TurnInput =
   | TurnRequest

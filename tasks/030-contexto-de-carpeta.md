@@ -1,6 +1,6 @@
 # 030 — Reunir el contexto heredado de una nota
 
-**Estado:** aprobado
+**Estado:** integrado (84ba09f)
 **Modelo asignado:** haiku (función pura con interfaz y pruebas dadas)
 **Historial:** —
 **Plan:** `docs/plan-buddy.md`, meta 2

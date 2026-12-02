@@ -1,6 +1,6 @@
 # 037 — `DecisionRouter`: clientes de Laya y Jev
 
-**Estado:** aprobado
+**Estado:** integrado (b72fcbb)
 **Modelo asignado:** sonnet (dos clientes detrás de una interfaz, con validación y fallos)
 **Historial:**
 - Intento 1 (sonnet, rama `task/037-decision-router` @ 32f0e55): el worktree arrancó de un `main` viejo, sin el spike 035 ni el ticket ajustado; inventó el esquema de petición/respuesta y usó umbral 0.7 sobre `intervenir`. Los criterios pasaron, pero con el contrato equivocado. Feedback (ronda única): rebasa la rama sobre el `main` actual, lee `docs/router/laya-spike.md` §6 y el ticket tal como está hoy, y reemplaza el esquema Zod, la petición (`POST {url}/v1/systemone`, cuerpo `{state, questions}`), la regla de decisión (`como` + `answer_confidence` ≥ 0.6, `abstain`/`route` opcionales) y el texto de SPEC §16. Conserva la estructura de archivos y las pruebas que sigan valiendo; reescribe las demás con respuestas reales del spike. El ticket no era ambiguo: fue un problema de base del worktree.

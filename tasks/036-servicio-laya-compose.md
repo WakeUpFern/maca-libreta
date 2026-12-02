@@ -1,6 +1,6 @@
 # 036 — Servicio `laya` en Docker Compose
 
-**Estado:** pendiente
+**Estado:** aprobado
 **Modelo asignado:** haiku (configuración con la interfaz fijada por el spike)
 **Historial:** —
 **Plan:** `docs/plan-buddy.md`, meta 3, supuesto S23

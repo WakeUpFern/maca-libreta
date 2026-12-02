@@ -3,7 +3,8 @@ import type { Comment, Range } from "../../core/schemas";
 
 export type ComentarioVista = Comment & { range: Range | null };
 
-export type Subrayado = { id: string; kind: Comment["kind"]; from: number; to: number };
+/** `lectura` no es un comentario: marca el pasaje que Maca está leyendo. */
+export type Subrayado = { id: string; kind: Comment["kind"] | "lectura"; from: number; to: number };
 
 export type Clasificados = {
   activos: ComentarioVista[];

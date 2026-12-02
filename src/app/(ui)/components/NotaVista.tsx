@@ -9,18 +9,20 @@ import {
   ApiError,
   applyUrl,
   deleteNote,
+  markUnhelpful,
   renameNote,
   reopenComment,
   replyComment,
   replyWithAiUrl,
   resolveComment,
 } from "../api";
-import { aplicarEvento, subrayados as calcularSubrayados } from "../comentarios";
+import { aplicarEvento, subrayados as calcularSubrayados, type Subrayado } from "../comentarios";
 import { aplicarEventoDibujo, clasificarDibujos } from "../dibujos";
 import type { Registro } from "../lienzo-dibujo";
 import { carpetaDe, contextoLeido, type ContextoLeido, textoContextoLeido } from "../contexto";
 import { noteTitle, toNotePath } from "../tree";
 import { useNota, type Guardado } from "../useNota";
+import { useBuddy, useProactividadActiva } from "../useBuddy";
 import { useTurno, type ResultadoTurno } from "../useTurno";
 import type { Aviso } from "./AvisoFlotante";
 import { AjustesNota } from "./AjustesNota";
@@ -36,6 +38,7 @@ import { MenuMas } from "./MenuMas";
 import { PanelHistorial } from "./PanelHistorial";
 import { MenuSeleccion, type AccionSeleccion } from "./MenuSeleccion";
 import { PanelComentarios } from "./PanelComentarios";
+import { Marca } from "./Marca";
 import { Pestanas } from "./Pestanas";
 import { VistaPrevia } from "./VistaPrevia";
 
@@ -155,7 +158,25 @@ export function NotaVista({
   const turno = useTurno({ antes: guardarAhora, alEvento, alTerminar });
   const soloLectura =
     turno.estado.activo && (modoNota === "write" || turno.estado.accion === "apply" || turno.estado.accion === "chat");
-  const subrayadosActuales = useMemo(() => calcularSubrayados(comentarios), [comentarios]);
+  const textoActual = useRef("");
+  textoActual.current = carga.fase === "lista" ? carga.texto : "";
+  const proactivaActiva = useProactividadActiva();
+  const buddy = useBuddy({
+    path,
+    activo: proactivaActiva,
+    leerTexto: () => textoActual.current,
+    alEventoTurno: alEvento,
+    alTerminarTurno: () => {
+      refrescar().catch(() => alAvisar({ texto: "No pude actualizar la nota después de que Maca comentó. Recarga la página.", tipo: "error" }));
+    },
+  });
+  const subrayadosActuales = useMemo<Subrayado[]>(
+    () => [
+      ...calcularSubrayados(comentarios),
+      ...(buddy.rango ? [{ id: "lectura", kind: "lectura" as const, from: buddy.rango.from, to: buddy.rango.to }] : []),
+    ],
+    [comentarios, buddy.rango],
+  );
   const huerfanosDibujo = useMemo(() => clasificarDibujos(dibujos).huerfanos, [dibujos]);
 
   function revisar() {
@@ -240,6 +261,16 @@ export function NotaVista({
     void turno.lanzar(applyUrl(path, id), {}, "apply");
   }
 
+  async function noAyudo(id: string) {
+    try {
+      await markUnhelpful(path, id);
+    } catch (error) {
+      alAvisar({ texto: error instanceof ApiError ? error.message : "No pude registrar que no te ayudó. Vuelve a intentarlo.", tipo: "error" });
+      return;
+    }
+    await cambiarEstado(id, "resolver");
+  }
+
   function cambiarEstado(id: string, accion: "resolver" | "reabrir"): Promise<void> {
     const previo = comentarios.find((c) => c.id === id)?.status;
     if (previo === undefined) return Promise.resolve();
@@ -318,6 +349,12 @@ export function NotaVista({
           data-estado={guardado}
         >
           {TEXTO_GUARDADO[guardado]}
+        </span>
+      ) : null}
+      {buddy.leyendo ? (
+        <span className="maca-leyendo" role="status" data-testid="maca-leyendo">
+          <Marca tamano={13} trabajando />
+          Maca está leyendo…
         </span>
       ) : null}
     </>
@@ -454,11 +491,14 @@ export function NotaVista({
               turno={turno.estado}
               enVuelo={enVuelo}
               mensajesChat={mensajesChat}
+              proactivos={buddy.proactivos}
+              decisiones={proactivaActiva ? buddy.decisiones : null}
               alSeleccionar={elegirDesdePanel}
               alResolver={(id) => void cambiarEstado(id, "resolver")}
               alReabrir={(id) => void cambiarEstado(id, "reabrir")}
               alResponder={responder}
               alAplicar={aplicar}
+              alNoAyudo={(id) => void noAyudo(id)}
               alChatear={chatear}
               alDetener={turno.detener}
             />,

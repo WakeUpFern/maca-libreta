@@ -708,6 +708,14 @@ textarea {
 .barra-aviso-error {
   color: var(--maca-error);
 }
+.barra-aviso-atencion {
+  border: 1px solid var(--maca-linea);
+  border-radius: var(--maca-radio-boton);
+  background: var(--maca-superficie);
+  color: var(--maca-tinta);
+  border-left: 3px solid var(--maca-atencion);
+  overflow-wrap: anywhere;
+}
 
 .central {
   position: relative;
@@ -1236,6 +1244,22 @@ textarea {
   text-decoration-style: dashed;
   text-decoration-color: var(--maca-listo);
 }
+.editor .cm-comentario-lectura {
+  cursor: default;
+  text-decoration-style: solid;
+  text-decoration-color: var(--maca-acento);
+  background-image: linear-gradient(90deg, transparent, var(--maca-acento-suave), transparent);
+  background-size: 200% 100%;
+  animation: maca-lectura 1.6s linear infinite;
+}
+@keyframes maca-lectura {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
 .editor .cm-comentario:hover,
 .editor .cm-comentario-activo {
   background-color: var(--maca-acento-suave);
@@ -1672,6 +1696,11 @@ textarea {
   .carpeta-flecha {
     transition: none;
   }
+  .editor .cm-comentario-lectura {
+    animation: none;
+    background-image: none;
+    background-color: var(--maca-acento-suave);
+  }
 }
 
 /* Contexto y memoria de carpeta */
@@ -1787,4 +1816,54 @@ textarea {
 }
 .ajuste-grupo:disabled {
   opacity: 0.5;
+}
+
+/* Maca proactiva */
+.maca-leyendo {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--maca-space-1);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--maca-tinta-2);
+}
+.ajuste-rango {
+  width: 100%;
+  accent-color: var(--maca-acento-texto);
+}
+.ajuste-rango-extremos {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--maca-tinta-3);
+}
+.por-que-lista {
+  display: grid;
+  gap: var(--maca-space-2);
+  margin: var(--maca-space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.por-que-fila {
+  padding: var(--maca-space-2) var(--maca-space-3);
+  border: 1px solid var(--maca-linea);
+  border-radius: var(--maca-radio-boton);
+  background: var(--maca-superficie);
+}
+.por-que-fila[data-intervino="true"] {
+  border-left: 3px solid var(--maca-acento);
+}
+.por-que-cabecera {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--maca-space-2);
+  margin: 0;
+  font-size: 13px;
+}
+.por-que-razon {
+  margin: var(--maca-space-1) 0 0;
+  font-size: 12.5px;
+  color: var(--maca-tinta-2);
+  overflow-wrap: anywhere;
 }

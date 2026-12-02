@@ -4,11 +4,13 @@ import { Square } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { AiMode } from "../../../core/schemas";
 import { clasificar, type ComentarioVista } from "../comentarios";
+import type { DecisionLista } from "../proactividad";
 import type { EstadoTurno } from "../useTurno";
 import { Boton } from "./Boton";
 import { ChatNota, type MensajeChat } from "./ChatNota";
 import { EstadoVacio } from "./EstadoVacio";
 import { HiloComentario } from "./HiloComentario";
+import { PanelPorQue } from "./PanelPorQue";
 import { Pestanas } from "./Pestanas";
 import { Trabajando } from "./Trabajando";
 
@@ -26,11 +28,15 @@ type PanelComentariosProps = {
   turno: EstadoTurno;
   enVuelo: readonly string[];
   mensajesChat: readonly MensajeChat[];
+  proactivos: ReadonlySet<string>;
+  /** null con la proactividad apagada: no se muestra el panel «¿Por qué?». */
+  decisiones: readonly DecisionLista[] | null;
   alSeleccionar: (id: string | null) => void;
   alResolver: (id: string) => void;
   alReabrir: (id: string) => void;
   alResponder: (id: string, cuerpo: string, pedirIa: boolean) => Promise<boolean>;
   alAplicar: (id: string) => void;
+  alNoAyudo: (id: string) => void;
   alChatear: (mensaje: string) => void;
   alDetener: () => void;
 };
@@ -42,11 +48,14 @@ export function PanelComentarios({
   turno,
   enVuelo,
   mensajesChat,
+  proactivos,
+  decisiones,
   alSeleccionar,
   alResolver,
   alReabrir,
   alResponder,
   alAplicar,
+  alNoAyudo,
   alChatear,
   alDetener,
 }: PanelComentariosProps) {
@@ -65,11 +74,13 @@ export function PanelComentarios({
           abierto={seleccionado === comentario.id}
           ocupado={turno.activo}
           enVuelo={enVuelo.includes(comentario.id)}
+          proactivo={proactivos.has(comentario.id)}
           alAbrir={() => alSeleccionar(seleccionado === comentario.id ? null : comentario.id)}
           alResolver={() => alResolver(comentario.id)}
           alReabrir={() => alReabrir(comentario.id)}
           alResponder={(cuerpo, pedirIa) => alResponder(comentario.id, cuerpo, pedirIa)}
           alAplicar={() => alAplicar(comentario.id)}
+          alNoAyudo={() => alNoAyudo(comentario.id)}
         />
       </li>
     );
@@ -127,6 +138,8 @@ export function PanelComentarios({
               <ul className="hilos">{resueltos.map(hilo)}</ul>
             </details>
           ) : null}
+
+          {decisiones !== null ? <PanelPorQue decisiones={decisiones} /> : null}
         </div>
       )}
     </div>

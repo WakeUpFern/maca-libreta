@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { BuddyHow } from "../../core/router/types";
 import { AppConfig, Comment, Drawing, ModelRef, NoteSettings, Range } from "../../core/schemas";
 
 export class ApiError extends Error {
@@ -107,6 +108,10 @@ export function replyComment(path: string, id: string, body: string): Promise<Co
   );
 }
 
+export function markUnhelpful(path: string, id: string): Promise<void> {
+  return request(`/api/comment/unhelpful${query(path)}&id=${encodeURIComponent(id)}`, null, { method: "POST" });
+}
+
 export const replyWithAiUrl = (path: string, id: string) => `/api/comment/reply${query(path)}&id=${encodeURIComponent(id)}`;
 export const applyUrl = (path: string, id: string) => `/api/comment/apply${query(path)}&id=${encodeURIComponent(id)}`;
 
@@ -138,4 +143,31 @@ export function getMemory(folder: string): Promise<MemoryDoc> {
 
 export async function saveMemory(kind: "memory" | "persona", folder: string, content: string): Promise<void> {
   await request("/api/memory", MemorySaved, jsonInit("PUT", { kind, folder, content }));
+}
+
+const DecisionView = z.object({
+  at: z.string(),
+  intervene: z.boolean(),
+  how: BuddyHow,
+  confidence: z.number(),
+  reason: z.string(),
+  commentIds: z.array(z.string()),
+  outcome: z.string(),
+});
+const BuddyDecisions = z.object({ decisions: z.array(DecisionView) });
+const BuddyStatus = z.object({
+  kind: z.enum(["laya", "jev"]),
+  configured: z.boolean(),
+  reachable: z.boolean().nullable(),
+});
+
+export type DecisionView = z.infer<typeof DecisionView>;
+export type BuddyStatus = z.infer<typeof BuddyStatus>;
+
+export async function getBuddyDecisions(path: string): Promise<DecisionView[]> {
+  return (await request(`/api/buddy/decisions${query(path)}`, BuddyDecisions)).decisions;
+}
+
+export function getBuddyStatus(kind: "laya" | "jev"): Promise<BuddyStatus> {
+  return request(`/api/buddy/status?kind=${kind}`, BuddyStatus);
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, RotateCcw, WandSparkles } from "lucide-react";
+import { Check, RotateCcw, ThumbsDown, WandSparkles } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ETIQUETA_KIND, type ComentarioVista } from "../comentarios";
 import { Boton } from "./Boton";
@@ -12,11 +12,13 @@ type HiloComentarioProps = {
   abierto: boolean;
   ocupado: boolean;
   enVuelo: boolean;
+  proactivo: boolean;
   alAbrir: () => void;
   alResolver: () => void;
   alReabrir: () => void;
   alResponder: (cuerpo: string, pedirIa: boolean) => Promise<boolean>;
   alAplicar: () => void;
+  alNoAyudo: () => void;
 };
 
 const fecha = new Intl.DateTimeFormat("es-MX", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -31,11 +33,13 @@ export function HiloComentario({
   abierto,
   ocupado,
   enVuelo,
+  proactivo,
   alAbrir,
   alResolver,
   alReabrir,
   alResponder,
   alAplicar,
+  alNoAyudo,
 }: HiloComentarioProps) {
   const [borrador, setBorrador] = useState("");
   const raiz = useRef<HTMLElement>(null);
@@ -60,10 +64,12 @@ export function HiloComentario({
       data-kind={comentario.kind}
       data-estado={comentario.status}
       data-abierto={abierto}
+      data-proactivo={proactivo}
     >
       <button type="button" className="hilo-cabecera" aria-expanded={abierto} onClick={alAbrir}>
         <span className="hilo-metadatos">
           <Etiqueta tono={comentario.kind === "challenge" ? "atencion" : "acento"}>{ETIQUETA_KIND[comentario.kind]}</Etiqueta>
+          {proactivo ? <Etiqueta tono="neutro">Por iniciativa de Maca</Etiqueta> : null}
           {resuelto ? <Etiqueta tono="listo">Resuelto</Etiqueta> : null}
         </span>
         <span className="hilo-cita">«{comentario.anchor.exact}»</span>
@@ -132,6 +138,16 @@ export function HiloComentario({
                     onClick={alAplicar}
                   >
                     Aplicar
+                  </Boton>
+                ) : null}
+                {proactivo ? (
+                  <Boton
+                    variante="texto"
+                    disabled={ocupado}
+                    icono={<ThumbsDown size={15} strokeWidth={1.75} aria-hidden="true" />}
+                    onClick={alNoAyudo}
+                  >
+                    Esto no ayudó
                   </Boton>
                 ) : null}
                 <Boton

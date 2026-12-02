@@ -9,6 +9,7 @@ import { AI_EMAIL, type FileChange, type NotesRepo, RepoError, sha256 } from "..
 import type { RateWaitSink } from "../rate-limit";
 import { InvalidPathError, metaDirOf, normalizeNotePath } from "../paths";
 import { type AppConfig, type ModelRef, type ProviderConfig, NoteSettings, type Usage } from "../schemas";
+import { collectOutputs, consolidateAfterTurn, type TurnDigest } from "./consolidate";
 import type { ToolMode, TurnEvent, TurnInput, TurnStatus } from "./events";
 import { actionMessage, systemPrompt } from "./prompts";
 import { buildTools, type TurnState, withoutSvg } from "./tools";
@@ -161,6 +162,7 @@ function modeFor(input: TurnInput, noteMode: NoteSettings["mode"]): ToolMode {
  * Corre un turno de IA dentro del mutex del repo (§9.3). Todo pasa en memoria; solo un turno
  * que termina bien y cambió algo escribe a disco, en un único commit con autor de IA.
  * Lanza RepoError turn_in_progress si ya hay un turno; cualquier otro fallo termina en turn.end error.
+ * Un turno `ok` sigue, ya fuera del mutex y después de `turn.end`, con la consolidación de memoria (§9.7).
  */
 export async function runTurn(opts: {
   repo: NotesRepo;
@@ -174,8 +176,16 @@ export async function runTurn(opts: {
   buildTools?: typeof buildTools;
   /** Recibe las esperas por límite de peticiones del proveedor; quien creó el modelo llama al listener. */
   waits?: RateWaitSink;
+  /** Modelo de la consolidación de memoria (§9.7); sin él se usa `model`. */
+  memoryModel?: LanguageModel;
 }): Promise<TurnResult> {
-  const { repo, input, modelRef, signal, emit } = opts;
+  const { repo, input, modelRef, signal } = opts;
+  const produced = collectOutputs();
+  const emit = (event: TurnEvent) => {
+    produced.collect(event);
+    opts.emit(event);
+  };
+  const finished: { digest?: TurnDigest } = {};
   const turnId = `t_${newUlid()}`;
   const author = `${modelRef.provider}/${modelRef.model}`.slice(0, AUTHOR_MAX);
   const usage: Usage = { inputTokens: null, outputTokens: null, totalTokens: null };
@@ -201,7 +211,7 @@ export async function runTurn(opts: {
     return { status, sha };
   };
 
-  return repo.withLock(async () => {
+  const result = await repo.withLock(async (): Promise<TurnResult> => {
     try {
       await repo.flushUserChanges();
       const path = normalizeNotePath(input.path);
@@ -211,6 +221,7 @@ export async function runTurn(opts: {
       if ((input.action === "reply" || input.action === "apply") && !state.comments.some((c) => c.id === input.commentId)) {
         throw new TurnError("comment_not_found", `no hay un comentario ${input.commentId} en ${path}`);
       }
+      const userText = promptOf(input, state) ?? "";
 
       const inherited = await loadInheritedContext(path, async (rel) => {
         try {
@@ -321,6 +332,7 @@ export async function runTurn(opts: {
       const { sha } = await repo.commitFiles(files, { name: author, email: AI_EMAIL }, message);
       if (sha === null) return end("noop");
       emit({ type: "commit", turnId, sha, message });
+      finished.digest = { notePath: path, action: input.action, userText, aiOutputs: produced.outputs() };
       return end("ok", sha);
     } catch (error) {
       if (signal?.aborted) return end("aborted");
@@ -331,6 +343,19 @@ export async function runTurn(opts: {
       return end("error");
     }
   });
+
+  if (finished.digest && opts.config.memory.enabled) {
+    if (opts.waits) opts.waits.listener = undefined;
+    await consolidateAfterTurn({
+      model: opts.memoryModel ?? opts.model,
+      repo,
+      digest: finished.digest,
+      personaInGit: opts.config.memory.personaInGit,
+      turnId,
+      emit: opts.emit,
+    });
+  }
+  return result;
 }
 
 function accumulate(total: Usage, step: LanguageModelUsage): void {

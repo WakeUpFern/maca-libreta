@@ -23,6 +23,7 @@ const CONFIG = AppConfig.parse({
   user: USER,
   defaultModel: MODEL_REF,
   providers: [{ id: "mock", kind: "ollama" }],
+  memory: { enabled: false },
 });
 const NOTE = "ideas/n.md";
 const META = `${NOTE}.meta`;
@@ -603,5 +604,33 @@ describe("contexto heredado", () => {
     const before = sha256(await onDisk(NOTE));
     await turn({ action: "review", path: NOTE }, scripted([[{ tool: "comment", input: { quote: "El gato negro", kind: "question", body: "¿Por qué?" } }]]));
     expect(sha256(await onDisk(NOTE))).toBe(before);
+  });
+});
+
+describe("consolidación de memoria al final del turno", () => {
+  const withMemory = (enabled: boolean) => AppConfig.parse({ ...CONFIG, memory: { enabled } });
+  const commenting = () => scripted([[{ tool: "comment", input: { quote: "El gato negro", kind: "question", body: "¿Por qué?" } }]]);
+
+  it("con memory.enabled false no hay llamada extra al modelo", async () => {
+    const model = commenting();
+    const { result } = await turn({ action: "review", path: NOTE }, model, { config: withMemory(false) });
+    expect(result.status).toBe("ok");
+    expect(model.doStreamCalls).toHaveLength(2);
+    expect(model.doGenerateCalls).toHaveLength(0);
+  });
+
+  it("con memory.enabled true hay una llamada más y turn.end.requests no la cuenta", async () => {
+    const model = commenting();
+    const { result, events } = await turn({ action: "review", path: NOTE }, model, { config: withMemory(true) });
+    expect(result.status).toBe("ok");
+    expect(model.doGenerateCalls).toHaveLength(1);
+    expect(ofType(events, "turn.end")[0]?.requests).toBe(2);
+  });
+
+  it("un turno noop no consolida", async () => {
+    const model = scripted([[{ text: "nada que decir" }]]);
+    const { result } = await turn({ action: "review", path: NOTE }, model, { config: withMemory(true) });
+    expect(result.status).toBe("noop");
+    expect(model.doGenerateCalls).toHaveLength(0);
   });
 });

@@ -18,6 +18,11 @@ export type InheritedContext = {
 
 type ChainEntry = { kind: ContextSource["kind"]; path: string };
 
+/** `.maca/memoria.md` de la carpeta de la nota. */
+export function memoryPathOf(notePath: string): string {
+  return [...notePath.split("/").slice(0, -1), MEMORY_FILE].join("/");
+}
+
 /** Fuentes que hereda una nota, de la más lejana a la más cercana. */
 export function contextChain(notePath: string): ChainEntry[] {
   const folders = notePath.split("/").slice(0, -1);
@@ -26,7 +31,7 @@ export function contextChain(notePath: string): ChainEntry[] {
     const agentsPath = [...folders.slice(0, depth), FOLDER_FILE].join("/");
     if (agentsPath !== notePath) chain.push({ kind: "folder", path: agentsPath });
   }
-  chain.push({ kind: "memory", path: [...folders, MEMORY_FILE].join("/") });
+  chain.push({ kind: "memory", path: memoryPathOf(notePath) });
   return chain;
 }
 

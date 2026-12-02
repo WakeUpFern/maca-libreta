@@ -243,6 +243,12 @@ export const AppConfig = z.object({
   maxAgentSteps: z.number().int().min(1).max(20).default(8),
   // Parámetros de generación por modelo; llave = modelKey(ref) = `${provider}/${model}` (§12.5).
   generation: z.record(z.string().min(3).max(233), GenerationParams).default({}),
+  // Consolidación de memoria (§9.7, §12.6).
+  memory: z.object({
+    enabled: z.boolean().default(true),
+    model: ModelRef.optional(),
+    personaInGit: z.boolean().default(true),
+  }).strict().default({ enabled: true, personaInGit: true }),
 }).strict(); // .strict() rechaza llaves extra, p. ej. un "apiKey" pegado a mano
 
 // ---- Nota tal como la entrega la API ----
@@ -368,7 +374,8 @@ SSE con `event: <tipo>` y `data: <JSON>`. Cada evento lleva `turnId`. El cliente
 | `reasoning.delta` | `{ text }` | Razonamiento del modelo (`reasoning_content`), si el proveedor lo transmite. Solo se muestra; nunca se guarda ni entra al historial |
 | `usage` | `Usage` | Al final del turno |
 | `commit` | `{ sha, message }` | Tras escribir a disco y commitear |
-| `turn.end` | `{ requests?, status: "ok" \| "noop" \| "error" \| "aborted" }` | Último evento. `noop` = la IA no cambió nada (sin commit). |
+| `turn.end` | `{ requests?, status: "ok" \| "noop" \| "error" \| "aborted" }` | Último evento del turno. `noop` = la IA no cambió nada (sin commit). `requests` no cuenta la consolidación de memoria |
+| `memory.updated` | `{ sha, applied }` | Después de `turn.end`, si la consolidación (§9.7) hizo su commit y el stream sigue abierto; si no, no se emite |
 | `rate.wait` | `{ seconds }` | El proveedor respondió 429 y el servidor espera antes de reintentar (`Retry-After` o 20 s y 40 s; ticket 026) |
 | `error` | `{ code, message }` | Antes de `turn.end` con `status: "error"`. Códigos del ejecutor: `mode_mismatch`, `comment_not_found`, `invariant_violation`, `hash_mismatch` (la nota cambió en disco durante un turno que la edita), `model_error`, `invalid_path`, `internal` y los de `RepoError` |
 
@@ -565,7 +572,7 @@ En modo comentar, el paso 5 nunca incluye el `.md` (la barrera de 7.3 lo garanti
 
 ### 9.5 Revertir
 
-- Solo commits de IA (`ai@local`) que tocan la nota se marcan `revertible`.
+- Solo commits de IA (`ai@local`) que tocan la nota se marcan `revertible`. `revert(sha, path)` acepta además un commit `maca: memoria` que toque la memoria de la carpeta de la nota (`<carpeta>/.maca/memoria.md`) o la persona (§9.7).
 - `git revert --no-edit <sha>` con autor = usuario y mensaje `revert: <resumen original>`.
 - Antes de revertir se vacían los cambios del usuario (9.3 paso 2).
 - Conflicto → `git revert --abort`, 409 con el patch del commit original (S13).
@@ -588,6 +595,35 @@ En modo comentar, el paso 5 nunca incluye el `.md` (la barrera de 7.3 lo garanti
 | Nota borrada durante un turno | Imposible por el mutex: rename/delete también lo toman. |
 | Turno que solo crea un dibujo inválido | La herramienta devuelve error; si nada más cambió, `noop`. |
 | Repo en estado de merge/revert a medias | El servidor responde 409 `repo_busy` a toda escritura hasta que se resuelva a mano. |
+
+### 9.7 Consolidación de memoria
+
+Ticket 033 (`src/core/agent/consolidate.ts`). Después de un turno `ok`, `runTurn` emite `turn.end`, suelta el mutex del turno y recién entonces llama a `consolidateMemory` si `config.memory.enabled`:
+
+```ts
+export type TurnDigest = { notePath: string; action: string; userText: string; aiOutputs: string[]; outcome?: "accepted" | "dismissed" | "replied" };
+export async function consolidateMemory(args: {
+  model: LanguageModel; repo: NotesRepo; digest: TurnDigest; signal?: AbortSignal; personaInGit?: boolean;
+}): Promise<{ sha: string | null; applied: number; rejected: number }>;
+```
+
+1. `digest`: ruta de la nota, acción, texto de la persona (selección, pregunta, mensaje o el último mensaje del hilo, leído antes de correr el modelo) y lo que produjo la IA (texto, cuerpos de comentarios y sugerencias, respuestas, títulos de dibujos y el asunto del commit). `outcome` lo llena el ticket 039.
+2. Una sola llamada `generateText` con `Output.object` y esquema `{ memory: MemoryOp[], persona: MemoryOp[] }` (máx. 5 por lista), `maxRetries: 0`. Instrucciones en `comportamiento/consolidar.md`; el prompt lleva la nota (recortada), `<carpeta>/.maca/memoria.md`, la persona y el turno.
+3. Si ambas listas vienen vacías, nada más. Si no, se aplica con `applyMemoryOps` (§4) sobre los archivos releídos en ese momento; las consolidaciones de un mismo repo aplican en serie. Las operaciones rechazadas se registran en el log.
+4. Si algo se aplicó: un commit aparte con autor `maca <ai@local>` por la cola del repo (no por `withLock`) con solo esas rutas. Nunca toca notas, `.meta/` ni `AGENTS.md`.
+   ```
+   maca: memoria
+
+   Nota: <path>
+   Memoria: 1 nueva, 1 actualizada
+   Persona: 1 borrada
+   ```
+5. `personaInGit: false`: la persona se escribe con `NotesRepo.writeUntracked` (sin commit) y `.notes-app/persona.md` se agrega al `.gitignore` del vault en el mismo commit; con `true`, si estaba en `.gitignore` se quita. Solo se toca `.gitignore` cuando cambia la persona.
+6. Modelo: `config.memory.model` si está (S25); si no, el de la nota. Si el de Ajustes no se puede resolver, ese turno no consolida.
+7. Un fallo del consolidador (modelo, validación, git) se registra en el log y no cambia el estado ni los eventos del turno. Cerrar el stream no aborta la consolidación.
+8. Se emite `memory.updated` (§6) si hubo commit. Revertirlo con §9.5 restaura la memoria anterior.
+
+Limitación: si la persona ya estaba commiteada antes de pasar a `personaInGit: false`, sigue versionada hasta que se quite del índice a mano (`git rm --cached`).
 
 ## 10. Anclaje y reanclaje de comentarios
 
@@ -741,6 +777,16 @@ export function generationSettings(provider: ProviderConfig, params: GenerationP
 **Dónde se edita.** El diálogo «Ajustes» de la app (pie de la barra lateral, ticket 021) reemplaza al selector de modelo global: edita `defaultModel`, `providers[i].models` y `generation[modelKey(defaultModel)]` (incluido `thinkingStyle`, ticket 024) con `GET` + `PUT /api/config`.
 
 **Esfuerzo (solo interfaz).** «Ajustes» ofrece presets que se guardan como `thinking`: Apagado = `{ enabled: false }`, Bajo = 1024, Medio = 4096, Alto = 16384 tokens de presupuesto, Personalizado = presupuesto libre. Un `thinking` cuyo presupuesto no coincide con un preset se muestra como Personalizado.
+
+### 12.6 Memoria
+
+`AppConfig.memory` (`config.json`, sin secretos; se edita con `PUT /api/config`):
+
+| Campo | Default | Efecto |
+| --- | --- | --- |
+| `enabled` | `true` | `false`: `runTurn` no consolida y no hay llamada extra al modelo |
+| `model` | — | `ModelRef` del consolidador; sin él se usa el modelo de la nota (S25) |
+| `personaInGit` | `true` | `false`: `.notes-app/persona.md` va al `.gitignore` del vault y se escribe sin commitear |
 
 ## 13. Seguridad y secretos
 

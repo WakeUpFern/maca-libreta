@@ -105,6 +105,14 @@ describe("AppConfig", () => {
     expect(parsed.maxAgentSteps).toBe(8);
   });
 
+  it("un config sin memory activa la memoria con la persona en git (§12.6)", () => {
+    const parsed = AppConfig.parse(appConfig());
+    expect(parsed.memory).toEqual({ enabled: true, personaInGit: true });
+    const custom = AppConfig.parse(appConfig({ memory: { enabled: false, model: { provider: "ollama", model: "qwen3" }, personaInGit: false } }));
+    expect(custom.memory).toEqual({ enabled: false, model: { provider: "ollama", model: "qwen3" }, personaInGit: false });
+    expect(AppConfig.safeParse(appConfig({ memory: { enabled: true, apiKey: "x" } })).success).toBe(false);
+  });
+
   it("un config viejo sin thinking ni generation parsea con defaults", () => {
     const parsed = AppConfig.parse(appConfig());
     expect(parsed.generation).toEqual({});

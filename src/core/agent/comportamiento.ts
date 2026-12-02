@@ -8,6 +8,7 @@ export type Comportamiento = {
   escribir: string;
   dibujo: string;
   instruccionesNota: string;
+  consolidar: string;
   acciones: Record<string, string>;
 };
 
@@ -58,6 +59,7 @@ export function cargarComportamiento(): Comportamiento {
     escribir: leer("escribir.md"),
     dibujo: leer("dibujo.md"),
     instruccionesNota: leer("instrucciones-nota.md"),
+    consolidar: leer("consolidar.md"),
     acciones,
   };
   return cache;

@@ -175,6 +175,15 @@ export const RouterConfig = z
   .strict();
 export type RouterConfig = z.infer<typeof RouterConfig>;
 
+export const MemoryConfig = z
+  .object({
+    enabled: z.boolean().default(true),
+    model: ModelRef.optional(),
+    personaInGit: z.boolean().default(true),
+  })
+  .strict();
+export type MemoryConfig = z.infer<typeof MemoryConfig>;
+
 // ---- Config global (.notes-app/config.json) — NUNCA contiene secretos ----
 export const AppConfig = z
   .object({
@@ -186,6 +195,7 @@ export const AppConfig = z
     maxAgentSteps: z.number().int().min(1).max(20).default(8),
     generation: z.record(z.string().min(3).max(233), GenerationParams).default({}),
     router: RouterConfig.default({ kind: "off", threshold: 0.6 }),
+    memory: MemoryConfig.default({ enabled: true, personaInGit: true }),
   })
   .strict()
   .superRefine((config, ctx) => {

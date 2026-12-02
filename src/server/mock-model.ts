@@ -79,7 +79,7 @@ const USAGE = {
   outputTokens: { total: 7, text: 7, reasoning: undefined },
 };
 
-/** Primer paso: las llamadas del guion; después, un texto final. */
+/** Primer paso: las llamadas del guion; después, un texto final. La consolidación de memoria no aprende nada. */
 export function createMockModel(repo: NotesRepo): (ref: ModelRef, input: TurnInput) => Promise<LanguageModel> {
   return async (_ref, input) => {
     const { MockLanguageModelV4, convertArrayToReadableStream } = await import("ai/test");
@@ -113,6 +113,12 @@ export function createMockModel(repo: NotesRepo): (ref: ModelRef, input: TurnInp
           ]),
         };
       },
+      doGenerate: async () => ({
+        content: [{ type: "text", text: JSON.stringify({ memory: [], persona: [] }) }],
+        finishReason: { unified: "stop", raw: undefined },
+        usage: USAGE,
+        warnings: [],
+      }),
     });
   };
 }

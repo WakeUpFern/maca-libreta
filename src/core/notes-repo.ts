@@ -4,6 +4,7 @@ import { lstat, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile 
 import { dirname, join, resolve, sep } from "node:path";
 import { simpleGit, type SimpleGit } from "simple-git";
 import type { AppConfig, CommitInfo } from "./schemas";
+import { memoryPathOf, PERSONA_PATH } from "./context-files";
 import { log } from "./log";
 import { InvalidPathError, isNotePath, metaDirOf, normalizeNotePath, resolveInVault } from "./paths";
 
@@ -45,11 +46,13 @@ export interface NotesRepo {
   readVaultFile(relPath: string): Promise<string | null>;
   /** Escribe los archivos dados y hace UN commit solo con esas rutas. */
   commitFiles(files: FileChange[], author: Person, message: string): Promise<{ sha: string } | { sha: null }>;
+  /** Escribe los archivos dados sin commitear. Solo para rutas que git ignora (p. ej. la persona fuera de git). */
+  writeUntracked(files: FileChange[]): Promise<void>;
   /** Commit del usuario "docs: autosave" con todo lo pendiente; no-op si no hay cambios. Llama a beforeUserCommit antes. */
   flushUserChanges(): Promise<{ sha: string | null }>;
   history(path: string, limit?: number): Promise<CommitInfo[]>;
   diff(sha: string, path: string): Promise<{ sha: string; patch: string; files: string[] }>;
-  /** git revert de un commit de IA; vacía cambios del usuario antes. Conflicto -> abort + RepoError revert_conflict con el patch en detail. */
+  /** git revert de un commit de IA que toca la nota, su .meta/, la memoria de su carpeta o la persona; vacía cambios del usuario antes. Conflicto -> abort + RepoError revert_conflict con el patch en detail. */
   revert(sha: string, path: string, beforeCommit?: (paths: string[]) => Promise<FileChange[]>): Promise<{ sha: string }>;
   /** Ejecuta fn con el mutex del repo; si está tomado lanza turn_in_progress. */
   withLock<T>(fn: () => Promise<T>): Promise<T>;
@@ -85,6 +88,10 @@ function lines(output: string): string[] {
 
 function inNoteScope(file: string, notePath: string): boolean {
   return file === notePath || file.startsWith(`${metaDirOf(notePath)}/`);
+}
+
+function inRevertScope(file: string, notePath: string): boolean {
+  return inNoteScope(file, notePath) || file === memoryPathOf(notePath) || file === PERSONA_PATH;
 }
 
 class Repo implements NotesRepo {
@@ -391,6 +398,10 @@ class Repo implements NotesRepo {
     });
   }
 
+  writeUntracked(files: FileChange[]): Promise<void> {
+    return this.enqueue(() => this.writeChanges(files));
+  }
+
   flushUserChanges(): Promise<{ sha: string | null }> {
     return this.enqueue(() => this.flushInner());
   }
@@ -460,7 +471,7 @@ class Repo implements NotesRepo {
         .trim()
         .split(FIELD);
       const touched = lines(await this.git.raw([...PLAIN, "show", "--format=", "--name-only", sha]));
-      if (email !== AI_EMAIL || !touched.some((file) => inNoteScope(file, note))) {
+      if (email !== AI_EMAIL || !touched.some((file) => inRevertScope(file, note))) {
         throw new RepoError("not_found", `no hay un commit de IA ${sha} que toque ${note}`);
       }
 
@@ -519,6 +530,7 @@ function defaultConfig(user: Person): AppConfig {
     maxAgentSteps: 8,
     generation: {},
     router: { kind: "off", threshold: 0.7 },
+    memory: { enabled: true, personaInGit: true },
   };
 }
 

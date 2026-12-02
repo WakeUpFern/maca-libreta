@@ -1,7 +1,8 @@
 import { type TurnInput } from "../core/agent/events";
+import { log } from "../core/log";
 import type { RateWaitSink } from "../core/rate-limit";
 import { runTurn } from "../core/agent/turn";
-import { chooseModel, getContext } from "./context";
+import { type AppContext, chooseModel, getContext } from "./context";
 import { HttpError } from "./http";
 import { readComments, readSettings, requireComment } from "./notes";
 import { sseResponse } from "./sse";
@@ -21,9 +22,22 @@ export async function startTurn(request: Request, input: TurnInput): Promise<Res
   }
   const waits: RateWaitSink = {};
   const { ref, model } = await chooseModel(context, settings.model, input, waits);
+  const memory = await memorySetup(context, input);
   return sseResponse(
     (emit, signal) =>
-      runTurn({ repo: context.repo, input, model, modelRef: ref, config: context.config, signal, emit, waits }),
+      runTurn({ repo: context.repo, input, model, modelRef: ref, config: memory.config, signal, emit, waits, memoryModel: memory.model }),
     request.signal,
   );
+}
+
+/** Modelo de la consolidación (§9.7): el de Ajustes si hay uno; si no se puede resolver, el turno sigue sin consolidar. */
+async function memorySetup(context: AppContext, input: TurnInput) {
+  const { config } = context;
+  if (!config.memory.enabled || config.memory.model === undefined) return { config, model: undefined };
+  try {
+    return { config, model: (await chooseModel(context, config.memory.model, input)).model };
+  } catch (error) {
+    log.error("modelo de memoria no disponible", { message: error instanceof Error ? error.message : String(error) });
+    return { config: { ...config, memory: { ...config.memory, enabled: false } }, model: undefined };
+  }
 }

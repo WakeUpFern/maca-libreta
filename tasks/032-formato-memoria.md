@@ -1,6 +1,6 @@
 # 032 — Formato de la memoria y operaciones puras
 
-**Estado:** pendiente
+**Estado:** aprobado
 **Modelo asignado:** haiku (parse, serialización y operaciones con interfaz dada)
 **Historial:** —
 **Plan:** `docs/plan-buddy.md`, meta 2

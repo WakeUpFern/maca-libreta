@@ -150,3 +150,20 @@ Los tres primeros vienen de las decisiones abiertas de la propuesta de memoria; 
 ## Corrección tras el spike 035 (2026-12-01)
 
 `laya-serve` 0.5.10 solo sirve los encoders; `abstain`, `prediction_set` y `route` existen únicamente en el motor nuevo en proceso, que además cuesta ~1 s y ~5 GB en CPU. Se adopta `laya-multilingual` por `laya-serve` (224 ms, 1.6 GiB). En frío `intervenir` no separa, así que la decisión se toma con `como` y su confianza (tickets 036 y 037 ajustados). El motor nuevo se reevalúa con ≥100 filas etiquetadas. Detalle en `docs/router/laya-spike.md`.
+
+## Adenda 2026-12-02: disparo por párrafo y entrenar antes
+
+Tras integrar 027–040, Maca casi nunca habla: en frío Laya no separa (`intervenir` ≈ 0) y el disparo llega con el commit de autosave, 30 s después de dejar de escribir. Fernando decidió:
+
+- El disparo es **terminar un párrafo** seguido de una pausa corta (ticket 043).
+- **Primero se entrena a Laya con ejemplos**: «Pensar conmigo» manual, silencios marcados y un set inicial cuentan como filas (041), y hay un camino probado para `fit` y servir la calibración (044).
+- **Opción provisional:** un router con un modelo de lenguaje barato (Haiku con API key u Ollama) que decide mientras Laya aprende y deja cada decisión como ejemplo; Laya puede correr en sombra para comparar (042).
+
+| # | Ticket | Modelo | Depende de |
+| --- | --- | --- | --- |
+| 041 | Juntar ejemplos: «Pensar conmigo», silencios marcados y set inicial | Sonnet | — |
+| 042 | Router provisional con modelo de lenguaje, maestro y modo sombra (opción) | Sonnet | 041 |
+| 043 | Disparar al terminar un párrafo | Opus | — |
+| 044 | Entrenar a Laya y servir la calibración | Sonnet | 041 |
+
+041 y 043 pueden ir en paralelo (no tocan los mismos archivos salvo `buddy.ts`, que 043 cambia en el disparo y 041 no). 042 y 044 van después de 041.

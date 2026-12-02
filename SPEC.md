@@ -950,3 +950,12 @@ La interfaz (011–015) sigue `docs/diseno/guia-febacode.md`.
 - **Config.** `AppConfig.router = { kind: "off" | "laya" | "jev" (default "off"), threshold: 0.5–0.99 (default 0.6), timeoutMs? }`. URL y key salen de `MACA_ROUTER_URL` y `MACA_ROUTER_KEY`, nunca del config. `routerFromConfig` devuelve `null` si está apagado, falta la URL, o falta la key con `jev`.
 - **Proactividad.** `AppConfig.buddy = { enabled (default false), cooldownMinutes (default 10) }`, editable con `PUT /api/config`. Las decisiones llegan a la interfaz por `GET /api/buddy/events?path=` (§9.4).
 - **Secretos.** La key no sale en logs, en `reason` ni en `raw` (`redact`).
+
+**Adenda buddy (2026-12-02, pendiente de lanzar).** Ver `docs/plan-buddy.md`, «Adenda».
+
+| # | Ticket | Modelo inicial | Depende de | Paralelo con |
+| --- | --- | --- | --- | --- |
+| 041 | Juntar ejemplos para entrenar a Laya | Sonnet | — | 043 |
+| 042 | Router provisional con modelo de lenguaje (opción) | Sonnet | 041 | 044 |
+| 043 | Disparar el buddy al terminar un párrafo | Opus (transversal) | — | 041 |
+| 044 | Entrenar a Laya y servir la calibración | Sonnet | 041 | 042 |

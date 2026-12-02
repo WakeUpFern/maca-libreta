@@ -1,6 +1,6 @@
 # 029 — Acción única «Pensar conmigo» (`think`)
 
-**Estado:** pendiente
+**Estado:** aprobado
 **Modelo asignado:** sonnet (esquemas, prompts, ejecutor e interfaz conectados)
 **Historial:** —
 **Plan:** `docs/plan-buddy.md`, meta 1

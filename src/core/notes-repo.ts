@@ -472,6 +472,7 @@ class Repo implements NotesRepo {
       "--",
       note,
       metaDirOf(note),
+      memoryPathOf(note),
     ]);
     return output
       .split(RECORD)
@@ -503,7 +504,7 @@ class Repo implements NotesRepo {
   async diff(sha: string, path: string): Promise<{ sha: string; patch: string; files: string[] }> {
     const note = normalizeNotePath(path);
     await this.assertCommit(sha);
-    const scope = ["--", note, metaDirOf(note)];
+    const scope = ["--", note, metaDirOf(note), memoryPathOf(note)];
     const patch = await this.git.raw([LITERAL, "show", "--format=", "--patch", sha, ...scope]);
     const files = lines(await this.git.raw([...PLAIN, LITERAL, "show", "--format=", "--name-only", sha, ...scope]));
     return { sha, patch, files };

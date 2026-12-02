@@ -13,6 +13,8 @@ import { EncabezadoVista } from "./components/EncabezadoVista";
 import { EstadoVacio } from "./components/EstadoVacio";
 import { Marca } from "./components/Marca";
 import { NotaVista } from "./components/NotaVista";
+import { PanelMemoria } from "./components/PanelMemoria";
+import { PLANTILLA_CONTEXTO, rutaContexto } from "./contexto";
 import { buildTree, noteTitle, toNotePath } from "./tree";
 
 type Lista = { fase: "cargando" } | { fase: "error"; mensaje: string } | { fase: "lista"; notas: NoteEntry[] };
@@ -42,6 +44,7 @@ export function Libreta() {
   const [nombre, setNombre] = useState("");
   const [errorCrear, setErrorCrear] = useState<string | null>(null);
   const [trabajando, setTrabajando] = useState(false);
+  const [memoriaDe, setMemoriaDe] = useState<string | null>(null);
   const [anfitrionPanel, setAnfitrionPanel] = useState<HTMLDivElement | null>(null);
 
   const recargarLista = useCallback(async () => {
@@ -94,6 +97,21 @@ export function Libreta() {
       setErrorCrear(error instanceof ApiError ? error.message : "No pude crear la nota. Vuelve a intentarlo.");
     } finally {
       setTrabajando(false);
+    }
+  }
+
+  async function crearContexto(carpeta: string) {
+    const path = rutaContexto(carpeta);
+    try {
+      await createNote(path, PLANTILLA_CONTEXTO);
+      setAviso({ texto: `Creaste el contexto de «${carpeta}».`, tipo: "listo" });
+      await recargarLista();
+      elegir(path);
+    } catch (error) {
+      setAviso({
+        texto: error instanceof ApiError ? error.message : "No pude crear el contexto de la carpeta. Vuelve a intentarlo.",
+        tipo: "error",
+      });
     }
   }
 
@@ -159,7 +177,15 @@ export function Libreta() {
             </div>
           ) : null}
           {lista.fase === "lista" && !hayNotas ? <p className="barra-aviso">Todavía no tienes notas.</p> : null}
-          {hayNotas ? <ArbolNotas nodos={arbol} seleccionada={seleccionada} alElegir={elegir} /> : null}
+          {hayNotas ? (
+            <ArbolNotas
+              nodos={arbol}
+              seleccionada={seleccionada}
+              alElegir={elegir}
+              alCrearContexto={(carpeta) => void crearContexto(carpeta)}
+              alVerMemoria={setMemoriaDe}
+            />
+          ) : null}
         </div>
 
         <div className="barra-pie">
@@ -193,6 +219,7 @@ export function Libreta() {
               }}
               alAlternarPanel={() => setPanelAbierto((abierto) => !abierto)}
               alAbrirPanel={() => setPanelAbierto(true)}
+              alVerMemoria={setMemoriaDe}
               panelAbierto={panelAbierto}
               anfitrionPanel={anfitrionPanel}
             />
@@ -278,6 +305,8 @@ export function Libreta() {
           autoComplete="off"
         />
       </Dialogo>
+
+      <PanelMemoria abierto={memoriaDe !== null} carpeta={memoriaDe ?? ""} alCerrar={() => setMemoriaDe(null)} alAvisar={setAviso} />
 
       <AjustesApp abierto={ajustesAbiertos} alCerrar={() => setAjustesAbiertos(false)} alAvisar={setAviso} />
 

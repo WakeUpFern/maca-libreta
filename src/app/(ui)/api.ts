@@ -68,8 +68,8 @@ export function getNote(path: string): Promise<NoteDoc> {
   return request(`/api/note${query(path)}`, NoteDoc);
 }
 
-export function createNote(path: string): Promise<NoteDoc> {
-  return request("/api/notes", NoteDoc, jsonInit("POST", { path, content: "" }));
+export function createNote(path: string, content = ""): Promise<NoteDoc> {
+  return request("/api/notes", NoteDoc, jsonInit("POST", { path, content }));
 }
 
 export async function saveNote(path: string, content: string, baseHash: string): Promise<string> {
@@ -125,4 +125,17 @@ export function putConfig(config: AppConfig): Promise<AppConfig> {
 
 export function saveNoteSettings(path: string, patch: NoteSettingsPatch): Promise<NoteSettings> {
   return request(`/api/note/settings${query(path)}`, NoteSettings, jsonInit("PUT", patch));
+}
+
+const MemoryDoc = z.object({ memory: z.string().nullable(), persona: z.string().nullable() });
+const MemorySaved = z.object({ sha: z.string().nullable() });
+
+export type MemoryDoc = z.infer<typeof MemoryDoc>;
+
+export function getMemory(folder: string): Promise<MemoryDoc> {
+  return request(`/api/memory?folder=${encodeURIComponent(folder)}`, MemoryDoc);
+}
+
+export async function saveMemory(kind: "memory" | "persona", folder: string, content: string): Promise<void> {
+  await request("/api/memory", MemorySaved, jsonInit("PUT", { kind, folder, content }));
 }

@@ -4,6 +4,7 @@ import { Undo2, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { ApiError } from "../api";
 import { type Commit, listarHistorial, pedirDiff, type DiffNota, RevertConflict, revertirCommit } from "../historial";
+import { esMemoria } from "../contexto";
 import { fechaRelativa, parsearPatch, type LineaDiff, type TipoLineaDiff } from "../historial-diff";
 import type { Aviso } from "./AvisoFlotante";
 import { Boton } from "./Boton";
@@ -158,7 +159,7 @@ export function PanelHistorial({ abierto, titulo, path, alCerrar, alRevertido, a
                 Historial de «{titulo}»
               </h2>
               <p className={styles.descripcion}>
-                Cada cambio de la IA es un commit. Puedes revertir uno sin perder lo que escribiste después.
+                Cada cambio de la IA, incluido lo que Maca aprende, es un commit. Puedes revertir uno sin perder lo que escribiste después.
               </p>
             </div>
             <Boton
@@ -209,6 +210,7 @@ export function PanelHistorial({ abierto, titulo, path, alCerrar, alRevertido, a
                         <span className={styles.mensaje}>{primeraLinea(entrada.message)}</span>
                         <span className={styles.fila}>
                           {entrada.isAi ? <Etiqueta tono="acento">IA</Etiqueta> : null}
+                          {esMemoria(entrada.message) ? <Etiqueta tono="listo">Memoria</Etiqueta> : null}
                           <span className={styles.meta}>
                             {entrada.author.name} · <time dateTime={entrada.at}>{fechaRelativa(entrada.at)}</time>
                           </span>
@@ -225,7 +227,9 @@ export function PanelHistorial({ abierto, titulo, path, alCerrar, alRevertido, a
                 <>
                   <div className={styles.detalleCabecera}>
                     <div>
-                      <h3 className={styles.detalleTitulo}>{primeraLinea(commit.message)}</h3>
+                      <h3 className={styles.detalleTitulo}>
+                        {esMemoria(commit.message) ? "Lo que Maca aprendió" : primeraLinea(commit.message)}
+                      </h3>
                       <p className={styles.meta}>
                         {commit.author.name} · <time dateTime={commit.at}>{fechaCompleta(commit.at)}</time>
                       </p>

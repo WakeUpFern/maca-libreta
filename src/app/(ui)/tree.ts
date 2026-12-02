@@ -1,6 +1,6 @@
 export type TreeNode =
   | { kind: "folder"; name: string; path: string; children: TreeNode[] }
-  | { kind: "note"; name: string; path: string };
+  | { kind: "note"; name: string; path: string; contexto: boolean };
 
 const byName = (a: TreeNode, b: TreeNode) => a.name.localeCompare(b.name, "es", { sensitivity: "base" });
 
@@ -20,14 +20,16 @@ export function buildTree(notePaths: readonly string[]): TreeNode[] {
       if (folder.kind === "folder") level = folder.children;
     }
     const file = parts[parts.length - 1] ?? path;
-    level.push({ kind: "note", name: file.replace(/\.md$/, ""), path });
+    level.push({ kind: "note", name: file.replace(/\.md$/, ""), path, contexto: file === "AGENTS.md" });
   }
   return sortTree(root);
 }
 
 function sortTree(nodes: TreeNode[]): TreeNode[] {
   const folders = nodes.filter((node) => node.kind === "folder").sort(byName);
-  const notes = nodes.filter((node) => node.kind === "note").sort(byName);
+  const notes = nodes
+    .filter((node) => node.kind === "note")
+    .sort((a, b) => Number(b.kind === "note" && b.contexto) - Number(a.kind === "note" && a.contexto) || byName(a, b));
   for (const folder of folders) {
     if (folder.kind === "folder") folder.children = sortTree(folder.children);
   }

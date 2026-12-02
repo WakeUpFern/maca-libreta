@@ -5,6 +5,7 @@ import { effortFromBudget, modelKey } from "../../../core/generation";
 import type { AppConfig, GenerationParams, ModelRef, ProviderConfig, ThinkingStyle } from "../../../core/schemas";
 import { ApiError, getConfig, putConfig } from "../api";
 import { esfuerzoDe, parametrosDe, type Esfuerzo, type ErroresAjustes } from "../esfuerzo";
+import { camposMemoriaDe, type CamposMemoria, memoriaDesdeCampos } from "../memoria-ajustes";
 import { cargarCatalogo, estiloSugerido, type Catalogo } from "../modelos";
 import type { Aviso } from "./AvisoFlotante";
 import { Boton } from "./Boton";
@@ -13,11 +14,12 @@ import { CampoModelo } from "./CampoModelo";
 import { Dialogo } from "./Dialogo";
 import { Pestanas } from "./Pestanas";
 
-type Seccion = "modelo" | "avanzado";
+type Seccion = "modelo" | "memoria" | "avanzado";
 
 const SECCIONES = [
   { valor: "modelo", etiqueta: "Modelo" },
   { valor: "avanzado", etiqueta: "Avanzado" },
+  { valor: "memoria", etiqueta: "Memoria" },
 ] as const;
 
 const NIVELES: readonly { valor: Esfuerzo; etiqueta: string }[] = [
@@ -33,6 +35,8 @@ const ESTILOS: readonly { valor: ThinkingStyle; etiqueta: string }[] = [
   { valor: "chat-template", etiqueta: "Plantilla de chat (Nemotron, Qwen)" },
   { valor: "reasoning-effort", etiqueta: "reasoning_effort (Kimi, DeepSeek)" },
 ];
+
+const ETIQUETA_SECCION: Record<Seccion, string> = { modelo: "Modelo", memoria: "Memoria", avanzado: "Avanzado" };
 
 const PRESET_DE_NIVEL = { low: "bajo", medium: "medio", high: "alto" } as const;
 
@@ -85,6 +89,7 @@ export function AjustesApp({ abierto, alCerrar, alAvisar }: AjustesAppProps) {
   const [modelo, setModelo] = useState("");
   const [campos, setCampos] = useState<Campos>(camposDe(undefined));
   const [estilo, setEstilo] = useState<ThinkingStyle>("none");
+  const [memoria, setMemoria] = useState<CamposMemoria>({ enabled: true, personaInGit: true, proveedor: "", modelo: "" });
   const [errores, setErrores] = useState<ErroresAjustes>({});
   const [errorGeneral, setErrorGeneral] = useState<string | null>(null);
   const [guardando, setGuardando] = useState(false);
@@ -105,6 +110,7 @@ export function AjustesApp({ abierto, alCerrar, alAvisar }: AjustesAppProps) {
         setModelo(defaultModel.model);
         setCampos(camposDe(generation[modelKey(defaultModel)]));
         setEstilo(estiloInicial(catalogo.config, defaultModel.provider, defaultModel.model));
+        setMemoria(camposMemoriaDe(catalogo.config));
         setCarga({ fase: "lista", catalogo });
       })
       .catch((fallo: unknown) => {
@@ -167,6 +173,18 @@ export function AjustesApp({ abierto, alCerrar, alAvisar }: AjustesAppProps) {
       setSeccion("modelo");
       return;
     }
+    const memoriaGuardable = memoriaDesdeCampos(catalogo.config.memory, memoria);
+    if (!memoriaGuardable.ok) {
+      setErrorGeneral(memoriaGuardable.error);
+      setSeccion("memoria");
+      return;
+    }
+    const memoriaEntrada = catalogo.proveedores.find((candidato) => candidato.id === memoria.proveedor);
+    if (memoria.enabled && memoria.proveedor !== camposMemoriaDe(catalogo.config).proveedor && !memoriaEntrada?.configurado) {
+      setErrorGeneral(`${memoria.proveedor}: ${memoriaEntrada?.motivo ?? "no está configurado"}. Elige otro proveedor para la memoria.`);
+      setSeccion("memoria");
+      return;
+    }
     const defaultModel: ModelRef = { provider: proveedor, model: nombre };
     const clave = modelKey(defaultModel);
     setErrorGeneral(null);
@@ -188,6 +206,7 @@ export function AjustesApp({ abierto, alCerrar, alAvisar }: AjustesAppProps) {
       const siguiente: AppConfig = {
         ...actual,
         defaultModel,
+        memory: memoriaGuardable.memory,
         providers: actual.providers.map((candidato) =>
           candidato.id === proveedor && candidato.kind !== "ollama" && !candidato.models.includes(nombre)
             ? { ...candidato, models: [...candidato.models, nombre] }
@@ -245,7 +264,7 @@ export function AjustesApp({ abierto, alCerrar, alAvisar }: AjustesAppProps) {
         {catalogo ? (
           <>
             <Pestanas etiqueta="Secciones de ajustes" opciones={SECCIONES} valor={seccion} alCambiar={setSeccion} />
-            <div className="ajustes-seccion" role="tabpanel" aria-label={seccion === "modelo" ? "Modelo" : "Avanzado"}>
+            <div className="ajustes-seccion" role="tabpanel" aria-label={ETIQUETA_SECCION[seccion]}>
               {seccion === "modelo" ? (
                 <>
                   <CampoModelo
@@ -307,6 +326,42 @@ export function AjustesApp({ abierto, alCerrar, alAvisar }: AjustesAppProps) {
                       error={errores.presupuesto ?? null}
                     />
                   ) : null}
+                </>
+              ) : seccion === "memoria" ? (
+                <>
+                  <label className="ajuste-casilla">
+                    <input
+                      type="checkbox"
+                      checked={memoria.enabled}
+                      onChange={(evento) => setMemoria((actual) => ({ ...actual, enabled: evento.target.checked }))}
+                    />
+                    <span>Que Maca recuerde lo que aprende</span>
+                  </label>
+                  <span className="campo-ayuda">
+                    Después de cada turno, Maca anota decisiones y correcciones de la carpeta. Lo lee antes del siguiente turno.
+                  </span>
+                  <fieldset className="ajuste-grupo" disabled={!memoria.enabled}>
+                    <legend className="campo-etiqueta">Modelo que escribe la memoria</legend>
+                    <CampoModelo
+                      proveedores={catalogo.proveedores}
+                      proveedor={memoria.proveedor}
+                      alCambiarProveedor={(id) => setMemoria((actual) => ({ ...actual, proveedor: id }))}
+                      modelo={memoria.modelo}
+                      alCambiarModelo={(texto) => setMemoria((actual) => ({ ...actual, modelo: texto }))}
+                      etiquetaProveedor="Proveedor"
+                    />
+                  </fieldset>
+                  <label className="ajuste-casilla">
+                    <input
+                      type="checkbox"
+                      checked={memoria.personaInGit}
+                      onChange={(evento) => setMemoria((actual) => ({ ...actual, personaInGit: evento.target.checked }))}
+                    />
+                    <span>Guardar mi perfil en el historial de git</span>
+                  </label>
+                  <span className="campo-ayuda">
+                    Tu perfil dice cómo prefieres trabajar. Si lo desactivas, queda solo en esta computadora y no viaja con tus notas.
+                  </span>
                 </>
               ) : (
                 <>

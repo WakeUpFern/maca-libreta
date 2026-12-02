@@ -383,6 +383,21 @@ describe("history y diff", () => {
     expect(await repo.history("a.md", 1)).toHaveLength(1);
   });
 
+  it("history y diff incluyen los commits maca: memoria de la carpeta de la nota y no los de otras carpetas", async () => {
+    await repo.createNote("a/x.md", "uno\n");
+    await repo.createNote("b/y.md", "uno\n");
+    const { sha } = await repo.commitFiles([{ path: "a/.maca/memoria.md", content: "- recuerdo\n" }], AI, "maca: memoria");
+    await repo.commitFiles([{ path: "b/.maca/memoria.md", content: "- otro\n" }], AI, "maca: memoria");
+    const history = await repo.history("a/x.md");
+    expect(history.map((c) => c.message.split("\n")[0])).toEqual(["maca: memoria", "docs: crea a/x.md"]);
+    expect(history[0]).toMatchObject({ sha, isAi: true, revertible: true });
+    const diff = await repo.diff(sha!, "a/x.md");
+    expect(diff.files).toEqual(["a/.maca/memoria.md"]);
+    expect(diff.patch).toContain("+- recuerdo");
+    await repo.revert(sha!, "a/x.md");
+    expect(await repo.readVaultFile("a/.maca/memoria.md")).toBeNull();
+  });
+
   it("diff devuelve el patch del commit para la nota; not_found si el sha no existe", async () => {
     await repo.createNote("a.md", "uno\n");
     const { sha } = await repo.commitFiles([{ path: "a.md", content: "dos\n" }], AI, "ai(edit): x");

@@ -43,8 +43,8 @@ export function useTurno(opciones: Opciones) {
   const corriendo = useRef(false);
   const control = useRef<AbortController | null>(null);
 
-  const lanzar = useCallback(async (url: string, cuerpo: unknown, accion: TurnAction): Promise<ResultadoTurno | null> => {
-    if (corriendo.current) return null;
+  const lanzar = useCallback((url: string, cuerpo: unknown, accion: TurnAction): Promise<ResultadoTurno | null> => {
+    if (corriendo.current) return Promise.resolve(null);
     corriendo.current = true;
     const inicio = Date.now();
     let texto = "";
@@ -52,45 +52,65 @@ export function useTurno(opciones: Opciones) {
     let pasos = 0;
     let error: string | null = null;
     let status: TurnStatus | null = null;
+    let cierre: Promise<void> | null = null;
+    let terminar: (resultado: ResultadoTurno) => void = () => undefined;
+    const cerrado = new Promise<ResultadoTurno>((resolver) => {
+      terminar = resolver;
+    });
     setEstado({ activo: true, accion, pasos: 0, texto: "", razonamiento: "", inicio, esperaHasta: null });
-    try {
-      await actuales.current.antes();
-      const abort = new AbortController();
-      control.current = abort;
-      status = await postTurn(url, cuerpo, {
-        signal: abort.signal,
-        onEvent(evento) {
-          if (evento.type === "rate.wait") {
-            const esperaHasta = Date.now() + evento.seconds * 1000;
-            setEstado((actual) => ({ ...actual, esperaHasta }));
-          } else if (evento.type === "text.delta") {
-            texto += evento.text;
-            setEstado((actual) => ({ ...actual, texto, esperaHasta: null }));
-          } else if (evento.type === "reasoning.delta") {
-            razonamiento += evento.text;
-            setEstado((actual) => ({ ...actual, razonamiento, esperaHasta: null }));
-          } else if (evento.type === "tool.call") {
-            pasos += 1;
-            setEstado((actual) => ({ ...actual, pasos, esperaHasta: null }));
-          } else if (evento.type === "error") {
-            error = evento.message;
-          }
-          actuales.current.alEvento(evento);
-        },
-      });
-    } catch (fallo) {
-      error = fallo instanceof TurnError ? fallo.message : MENSAJE_GENERICO;
-    } finally {
-      control.current = null;
-    }
-    const resultado: ResultadoTurno = { accion, status, error, texto, pasos, segundos: (Date.now() - inicio) / 1000 };
-    try {
-      await actuales.current.alTerminar(resultado);
-    } finally {
-      corriendo.current = false;
-      setEstado(SIN_TURNO);
-    }
-    return resultado;
+
+    const cerrar = (): Promise<void> => {
+      cierre ??= (async () => {
+        control.current = null;
+        const resultado: ResultadoTurno = { accion, status, error, texto, pasos, segundos: (Date.now() - inicio) / 1000 };
+        try {
+          await actuales.current.alTerminar(resultado);
+        } finally {
+          corriendo.current = false;
+          setEstado(SIN_TURNO);
+          terminar(resultado);
+        }
+      })();
+      return cierre;
+    };
+
+    const correr = async () => {
+      try {
+        await actuales.current.antes();
+        const abort = new AbortController();
+        control.current = abort;
+        const final = await postTurn(url, cuerpo, {
+          signal: abort.signal,
+          onEvent(evento) {
+            if (evento.type === "rate.wait") {
+              const esperaHasta = Date.now() + evento.seconds * 1000;
+              setEstado((actual) => ({ ...actual, esperaHasta }));
+            } else if (evento.type === "text.delta") {
+              texto += evento.text;
+              setEstado((actual) => ({ ...actual, texto, esperaHasta: null }));
+            } else if (evento.type === "reasoning.delta") {
+              razonamiento += evento.text;
+              setEstado((actual) => ({ ...actual, razonamiento, esperaHasta: null }));
+            } else if (evento.type === "tool.call") {
+              pasos += 1;
+              setEstado((actual) => ({ ...actual, pasos, esperaHasta: null }));
+            } else if (evento.type === "error") {
+              error = evento.message;
+            }
+            if (evento.type === "turn.end") status = evento.status;
+            actuales.current.alEvento(evento);
+            if (evento.type === "turn.end") cerrar().catch(() => undefined);
+          },
+        });
+        if (cierre === null) status = final;
+      } catch (fallo) {
+        if (cierre === null) error = fallo instanceof TurnError ? fallo.message : MENSAJE_GENERICO;
+      }
+      await cerrar().catch(() => undefined);
+    };
+
+    void correr();
+    return cerrado;
   }, []);
 
   const detener = useCallback(() => control.current?.abort(), []);

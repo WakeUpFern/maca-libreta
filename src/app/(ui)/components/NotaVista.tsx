@@ -1,6 +1,6 @@
 "use client";
 
-import { History, MessageSquare, Pencil, Sparkles, SlidersHorizontal, Trash2 } from "lucide-react";
+import { Brain, History, MessageSquare, Pencil, Sparkles, SlidersHorizontal, Trash2 } from "lucide-react";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { TurnEvent } from "../../../core/agent/events";
@@ -18,6 +18,7 @@ import {
 import { aplicarEvento, subrayados as calcularSubrayados } from "../comentarios";
 import { aplicarEventoDibujo, clasificarDibujos } from "../dibujos";
 import type { Registro } from "../lienzo-dibujo";
+import { carpetaDe, contextoLeido, type ContextoLeido, textoContextoLeido } from "../contexto";
 import { noteTitle, toNotePath } from "../tree";
 import { useNota, type Guardado } from "../useNota";
 import { useTurno, type ResultadoTurno } from "../useTurno";
@@ -64,6 +65,7 @@ type NotaVistaProps = {
   alBorrar: () => void;
   alAlternarPanel: () => void;
   alAbrirPanel: () => void;
+  alVerMemoria: (carpeta: string) => void;
   panelAbierto: boolean;
   anfitrionPanel: HTMLElement | null;
 };
@@ -75,6 +77,7 @@ export function NotaVista({
   alBorrar,
   alAlternarPanel,
   alAbrirPanel,
+  alVerMemoria,
   panelAbierto,
   anfitrionPanel,
 }: NotaVistaProps) {
@@ -92,6 +95,7 @@ export function NotaVista({
   const registroDibujos = useRef<Registro>(new Map());
   const [ajustesAbierto, setAjustesAbierto] = useState(false);
   const [uso, setUso] = useState<{ entrada: number | null; salida: number | null; peticiones: number | null } | null>(null);
+  const [contexto, setContexto] = useState<ContextoLeido | null>(null);
   const [enVuelo, setEnVuelo] = useState<readonly string[]>([]);
   const colaComentarios = useRef<Promise<unknown>>(Promise.resolve());
 
@@ -112,6 +116,11 @@ export function NotaVista({
         setVistaEnVivo(evento.content);
       } else if (evento.type === "turn.start") {
         setUso(null);
+        setContexto(null);
+      } else if (evento.type === "context.loaded") {
+        setContexto(contextoLeido(evento));
+      } else if (evento.type === "memory.updated") {
+        alAvisar({ texto: "Maca actualizó lo que recuerda de esta carpeta.", tipo: "listo" });
       } else if (evento.type === "usage") {
         setUso({ entrada: evento.inputTokens, salida: evento.outputTokens, peticiones: null });
       } else if (evento.type === "turn.end" && evento.requests !== undefined) {
@@ -119,7 +128,7 @@ export function NotaVista({
         setUso((actual) => ({ entrada: actual?.entrada ?? null, salida: actual?.salida ?? null, peticiones }));
       }
     },
-    [setComentarios, setDibujos],
+    [setComentarios, setDibujos, alAvisar],
   );
 
   const alTerminar = useCallback(
@@ -331,13 +340,26 @@ export function NotaVista({
               Revisar la nota
             </Boton>
             <Pestanas etiqueta="Modo de la nota" opciones={MODOS} valor={modo} alCambiar={setModo} />
-            {uso ? (
-              <p className="uso-turno" data-testid="uso-turno">
+            {uso || contexto ? (
+              <div className="uso-turno" data-testid="uso-turno">
                 <span>Último turno</span>
-                <span className="uso-cifra">{uso.entrada ?? "—"} entrada</span>
-                <span className="uso-cifra">{uso.salida ?? "—"} salida</span>
-                {uso.peticiones !== null ? <span className="uso-cifra">{textoPeticiones(uso.peticiones)}</span> : null}
-              </p>
+                {uso ? <span className="uso-cifra">{uso.entrada ?? "—"} entrada</span> : null}
+                {uso ? <span className="uso-cifra">{uso.salida ?? "—"} salida</span> : null}
+                {uso && uso.peticiones !== null ? <span className="uso-cifra">{textoPeticiones(uso.peticiones)}</span> : null}
+                {contexto && contexto.rutas.length > 0 ? (
+                  <details className="uso-contexto" data-testid="uso-contexto">
+                    <summary>
+                      {textoContextoLeido(contexto.rutas.length)}
+                      {contexto.recortado ? " (recortado)" : ""}
+                    </summary>
+                    <ul aria-label="Archivos de contexto leídos">
+                      {contexto.rutas.map((ruta) => (
+                        <li key={ruta}>{ruta}</li>
+                      ))}
+                    </ul>
+                  </details>
+                ) : null}
+              </div>
             ) : null}
             <MenuMas
               acciones={[
@@ -346,6 +368,11 @@ export function NotaVista({
                   icono: <SlidersHorizontal size={15} strokeWidth={1.75} aria-hidden="true" />,
                   disabled: turno.estado.activo,
                   onClick: () => setAjustesAbierto(true),
+                },
+                {
+                  etiqueta: "Lo que Maca recuerda",
+                  icono: <Brain size={15} strokeWidth={1.75} aria-hidden="true" />,
+                  onClick: () => alVerMemoria(carpetaDe(path)),
                 },
                 {
                   etiqueta: "Historial",

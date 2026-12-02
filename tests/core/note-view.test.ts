@@ -94,7 +94,7 @@ describe("loadNoteView", () => {
       `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 100" onload="alert(1)"><script>alert(1)</script><path d="M0 0L10 10" stroke="red"/></svg>`,
     );
     await run("git", ["add", "-A"], { cwd: dir });
-    await run("git", ["commit", "-m", "meta"], { cwd: dir });
+    await run("git", ["-c", "user.name=test", "-c", "user.email=test@example.invalid", "commit", "-m", "meta"], { cwd: dir });
 
     const view = await loadNoteView(repo, NOTE);
     expect(view.comments[0]?.range).toEqual({ from, to: from + quote.length });

@@ -864,7 +864,7 @@ export function generationSettings(provider: ProviderConfig, params: GenerationP
 
 ### 12.7 Motor Claude Code
 
-**Estado: interfaz fijada el 2026-12-03, sin implementar.** El principio está confirmado en S4 y S1 (corre en el host). Las firmas del Agent SDK se tomaron de la referencia de TypeScript (`code.claude.com/docs/en/agent-sdk/typescript`) en esa fecha. Lo que no se pudo confirmar en la documentación está en «Por confirmar», al final.
+**Estado: interfaz fijada el 2026-12-03 y corregida con el spike 041 (`docs/engine/claude-code-spike.md`, SDK 0.3.335), sin implementar.** El principio está confirmado en S4 y S1 (corre en el host).
 
 **Idea.** El diff es el disparador y Claude decide si responde. El ciclo del buddy no cambia (§9.4: commit del autosave, umbral, enfriamiento y portero opcional Laya, §16). Lo que cambia es quién piensa. Hoy `runTurn` llama a `streamText` con un `LanguageModel`. Con este cambio llama a un **motor** (`Engine`), y hay dos: el actual sobre el AI SDK y uno nuevo sobre el Claude Agent SDK. Todo lo demás del turno es común: el mutex, la copia en memoria (S12), la validación de las herramientas, el commit único y la consolidación.
 
@@ -885,6 +885,7 @@ z.object({
 }).strict()
 ```
 
+- **Binario.** El SDK trae su propio binario de Claude Code (dependencia opcional por plataforma) y lo usa por defecto; no depende del `claude` del `PATH`. Maca usa ese binario incluido, así la versión queda fijada con el SDK en `package.json`. La sesión es la misma: el binario lee la configuración de Claude Code del usuario. El `claude` del `PATH` solo sirve para la heurística de S27 (la persona tiene Claude Code instalado).
 - No tiene `apiKeyEnv`. La credencial la resuelve Claude Code: su propia sesión o `ANTHROPIC_API_KEY` en el entorno del servidor (§12.3). Maca no lee ninguna de las dos.
 - `GenerationParams` (§12.5) se ignora para `claude-code`: no hay `temperature` ni `topP`, y el razonamiento se controla con `effort`. `generationSettings` devuelve `{}` para este tipo.
 - **Config por defecto (supuesto S27).** Si `config.json` no existe y el arranque encuentra `claude` en el `PATH`, se crean dos proveedores, `claude-code` (id `"claude"`) y `ollama`, con `defaultModel = { provider: "claude", model: "claude-sonnet-5-5" }`. Si no lo encuentra, todo queda como hoy (solo `ollama`). Un `config.json` existente no se migra solo. Se elige Sonnet porque el buddy despierta seguido y gasta menos cuota que Opus; la persona lo cambia en Ajustes.
@@ -986,8 +987,9 @@ query({
     tools: [],                   // ninguna herramienta nativa (Read, Edit, Bash, WebFetch…)
     mcpServers: { maca: server },// createSdkMcpServer({ name: "maca", tools: [...] })
     allowedTools: ["mcp__maca__*"],
-    permissionMode: "dontAsk",   // lo que no esté permitido se niega, nunca se pregunta
+    permissionMode: "dontAsk",   // segunda barrera: nunca pregunta
     settingSources: [],          // no carga CLAUDE.md, hooks, skills ni plugins del usuario
+    strictMcpConfig: true,       // no carga los conectores de claude.ai de la cuenta (041 §1)
     cwd: sessionDir,             // carpeta vacía propia (os.tmpdir()/maca-claude/<hash>); nunca el vault
     includePartialMessages: true,// para text.delta
     env: process.env,
@@ -995,53 +997,51 @@ query({
 })
 ```
 
+**Aislamiento (041 §1).** Lo que quita las herramientas nativas es `tools: []`; `dontAsk` por sí solo **no** las niega (sin `tools: []`, `Read` se ejecutó). Sin `strictMcpConfig: true`, los conectores de claude.ai de la cuenta aparecen en `init.tools` aunque `allowedTools` no los permita. No se usa `canUseTool`: con `allowedTools` el SDK no lo consulta. En cada `init` el motor verifica que todas las herramientas empiecen con `mcp__maca__`; si no, cierra la sesión y lanza `EngineError("engine_unavailable")` con «aislamiento roto», en lugar de correr el turno.
+
 Reglas de la sesión:
 
-1. **Herramientas.** El servidor MCP `maca` registra las 8 herramientas de §7 con `tool(name, description, schema.shape, handler)`. El `handler` llama al `ToolHandlers` del **turno en curso** de esa sesión, en una ranura que se cambia en cada turno. Si la herramienta no está en el modo del turno, o no hay turno en curso, responde `{ isError: true, content: [{ type: "text", text: "tool_not_allowed: …" }] }` sin tocar nada. Un `ToolFailure` también vuelve como `isError: true` con su mensaje, igual que hoy, para que Claude corrija la cita.
+1. **Herramientas.** El servidor MCP `maca` registra las 8 herramientas de §7 con `tool(name, description, schema.shape, handler)`. El `handler` llama al `ToolHandlers` del **turno en curso** de esa sesión, en una ranura que se cambia en cada turno. Si la herramienta no está en el modo del turno, o no hay turno en curso, responde `{ isError: true, content: [{ type: "text", text: "tool_not_allowed: …" }] }` sin tocar nada. Un `ToolFailure` también vuelve como `isError: true` con su mensaje, igual que hoy, para que Claude corrija la cita. El handler nunca lanza: siempre devuelve `isError` explícito (041 §2), y el mensaje nunca lleva rutas ni credenciales.
 2. **Llave de reciclado.** La sesión guarda `hash(turn.system)`. Si un turno llega con otro `system` (cambió el modo, las instrucciones o el contexto heredado), la sesión se cierra (`close()`) y se abre una nueva. Así el prompt de sistema siempre corresponde al turno.
 3. **Un turno = un mensaje.** `runTurn` empuja `{ type: "user", message: { role: "user", content: turn.prompt }, parent_tool_use_id: null }` al `inbox` y consume mensajes hasta el siguiente `SDKResultMessage`. Traducción a eventos de §6:
-   - `stream_event` con delta de texto → `text.delta`. El razonamiento no se emite: Claude Code no lo entrega legible.
+   - `stream_event` con `event.type: "content_block_delta"` y `event.delta.type: "text_delta"` → `text.delta` con `delta.text`. Se ignoran los `stream_event` con `parent_tool_use_id` distinto de `null`. El razonamiento no se emite: Claude Code no lo entrega legible.
    - Uso de `mcp__maca__<tool>` → `tool.call` y `tool.result`, emitidos por el handler (12.7.3).
    - `SDKResultMessage` con `subtype: "success"` → fin del turno. `usage` sale de `result.usage` (`input_tokens`, `output_tokens`). `requests` es el número de `SDKAssistantMessage` del turno. `total_cost_usd` se ignora: es una estimación y no aplica a la suscripción.
-   - `SDKResultMessage` de error (`error_during_execution`, etc.) o `SDKAssistantMessage.error` → `EngineError` (ver 7).
+   - `SDKResultMessage` con `is_error: true`, o un `SDKAssistantMessage` con `error` → `EngineError` (ver 7). Ojo: un fallo de API llega como `subtype: "success"` **con** `is_error: true` (041 §3).
+   - `init` se repite en cada turno; se usa solo para la verificación de aislamiento.
 4. **Límite de pasos.** El handler cuenta las llamadas del turno. Al pasar de `maxSteps`, responde `isError: true` con «límite de pasos alcanzado» y el motor llama a `interrupt()`. El turno termina `ok` con lo que ya se aplicó.
-5. **Abortar.** Si `signal` se aborta, el motor llama a `interrupt()`, espera el `result` y devuelve `status: "aborted"`. La sesión sigue viva. La copia en memoria del turno se descarta como en cualquier turno abortado (S12).
+5. **Abortar.** Si `signal` se aborta, el motor llama a `interrupt()` y espera el `result`, que llega con `subtype: "error_during_execution"` y `terminal_reason: "aborted_streaming"` (041 §5). Ese `result` **no** es error: el motor devuelve `status: "aborted"`. La sesión sigue viva. La copia en memoria del turno se descarta como en cualquier turno abortado (S12).
 6. **Vida de la sesión.** Se cierra tras `sessionIdleMinutes` sin turnos. Con `maxSessions` abiertas, abrir otra cierra la menos usada. `Engine.close()` cierra todas. Un turno nunca espera a otra sesión: el mutex del repo (S9) ya serializa los turnos.
-7. **Errores.** Se traducen a `EngineError` con un mensaje fijo en español; el texto original va al log redactado (`redact`, §13):
-   - el SDK no encuentra el ejecutable, o falla la autenticación (sin sesión ni key) → `engine_unavailable`: «Claude Code no está disponible. Instálalo y corre `claude` una vez para iniciar sesión.»
-   - límite de uso o 429 → `rate_limited`: «Claude Code alcanzó tu límite de uso. Espera o cambia de modelo en Ajustes.» No hay reintento automático: el límite de una suscripción dura horas, no segundos.
-   - modelo desconocido → `model_unsupported`.
-   - cualquier otro → `provider_error`.
+7. **Errores.** Un fallo se ve por tres lados (041 §3): `assistant.error`, un `result` con `is_error: true` y, al final, una excepción del iterador. Se clasifica por `assistant.error`, que es el único código estable, y todo el `for await` va dentro de `try/catch`. Mensajes fijos en español; el texto original va al log redactado (`redact`, §13):
+   - `authentication_failed`, `oauth_org_not_allowed`, `account_on_hold`, `verification_required`, `cloud_credential_error`, o la excepción `ReferenceError` de binario ausente → `engine_unavailable`: «Claude Code no está disponible. Instálalo y corre `claude` una vez para iniciar sesión.»
+   - `rate_limit`, `billing_error` → `rate_limited`: «Claude Code alcanzó tu límite de uso. Espera o cambia de modelo en Ajustes.» Sin reintento automático: el límite de una suscripción dura horas. (`rate_limit` no se pudo forzar en el spike.)
+   - `model_not_found` → `model_unsupported`.
+   - `overloaded`, `server_error`, `invalid_request`, `unknown`, `max_output_tokens`, o `is_error` sin `assistant.error` → `provider_error`.
    Tras un error la sesión se cierra; el siguiente turno abre una nueva.
 8. **`complete`.** Es una llamada de un solo mensaje sin sesión: `query({ prompt: string, options: { …mismas restricciones, tools: [], mcpServers: {} } })`. El prompt pide JSON. El texto final se valida con `schema`; si no pasa, se reintenta una vez citando el error de Zod. Si vuelve a fallar, lanza `provider_error`.
 
 #### 12.7.5 Estado del motor
 
-`GET /api/providers` (§5) responde para `claude-code` con `{ id, kind, configured, models }`. `configured` sale de `claudeCodeStatus()` (`src/server/engines/claude-code.ts`): `true` si el SDK arranca e inicia sesión. Se sondea con una consulta mínima que se cierra enseguida, y el resultado se guarda 60 s en caché. Nunca se expone qué credencial usó ni datos de la cuenta.
+`GET /api/providers` (§5) responde para `claude-code` con `{ id, kind, configured, models }`. `configured` sale de `claudeCodeStatus()` (`src/server/engines/claude-code.ts`): abre un `query` en streaming sin mensajes, llama a `accountInfo()` (~200 ms, no llama al modelo ni gasta cuota; 041 §4) y lo cierra. `configured = info.tokenSource !== "none"`; un binario ausente (excepción) → `false`. El resultado se guarda 60 s en caché. **Nunca** se devuelven ni se registran `email`, `organization` ni `subscriptionType`. Con `ANTHROPIC_API_KEY` en el entorno la regla no se probó en el spike: 046 lo confirma.
 
 #### 12.7.6 Pruebas (criterios de aceptación)
 
 | # | Criterio | Cómo |
 | --- | --- | --- |
 | E1 | El `.md` no cambia en modo comentar con el motor Claude Code | La prueba del invariante (AC2b) se parametriza por motor. Con `deps.query` falso que intenta llamar `mcp__maca__replace` en una nota en modo comentar, el handler responde `tool_not_allowed`, el `.md` queda idéntico byte por byte y no hay commit con cambios al `.md` |
-| E2 | No hay herramientas nativas ni configuración del usuario | El `query` falso recibe exactamente `tools: []`, `settingSources: []`, `permissionMode: "dontAsk"`, `allowedTools: ["mcp__maca__*"]` y un `cwd` fuera del vault |
+| E2 | No hay herramientas nativas, conectores ni configuración del usuario | El `query` falso recibe exactamente `tools: []`, `strictMcpConfig: true`, `settingSources: []`, `permissionMode: "dontAsk"`, `allowedTools: ["mcp__maca__*"]` y un `cwd` fuera del vault. Un `init` falso con una herramienta ajena (`Read` o `mcp__claude_ai_…`) cierra la sesión y el turno termina `engine_unavailable` sin llamar a ninguna herramienta |
 | E3 | Una sesión por nota, reutilizada | Dos turnos seguidos en la misma nota → una sola llamada a `query` y dos mensajes en el `inbox`. Otra nota → otra llamada. Cambiar el modo → la sesión anterior se cierra y se abre una nueva |
 | E4 | Inactividad y límite de sesiones | Con `now` falso: tras `sessionIdleMinutes` la sesión se cierra. Con `maxSessions: 2` y tres notas, se cierra la menos usada |
-| E5 | Abortar deja la sesión viva | Abortar a mitad de turno → `interrupt()` llamado, turno `aborted`, sin escritura a disco; el siguiente turno usa la misma sesión |
-| E6 | Errores | Ejecutable ausente → `engine_unavailable`; límite → `rate_limited`; en los dos, `turn.end` `error` y la sesión cerrada |
+| E5 | Abortar deja la sesión viva | Abortar a mitad de turno → `interrupt()` llamado; el `result` falso `error_during_execution` / `aborted_streaming` da turno `aborted`, no error; sin escritura a disco; el siguiente turno usa la misma sesión |
+| E6 | Errores | Con la secuencia real de 041 §3 (`assistant.error`, `result` `success` con `is_error`, excepción al iterar): `authentication_failed` y `ReferenceError` → `engine_unavailable`; `rate_limit` → `rate_limited`; `model_not_found` → `model_unsupported`. En todos, un solo `turn.end` `error` y la sesión cerrada |
 | E7 | Eventos | Un turno falso con texto en streaming y un `comment` produce `turn.start`, `text.delta`, `tool.call`, `tool.result`, `comment.created`, `usage`, `commit`, `turn.end` en ese orden |
 | E8 | Motor del AI SDK sin cambios | La suite actual pasa sin modificar sus expectativas |
 | E9 | Ninguna credencial en logs ni en la API | Con `ANTHROPIC_API_KEY=sk-test-SENTINEL` en el entorno, correr turnos (uno con error) y buscar `SENTINEL` como en AC11 → 0 apariciones |
 | E10 | Prueba real opcional | Marcada `@claude-code`; se corre a mano en una máquina con Claude Code y sesión iniciada: un `think` sobre una nota de prueba deja 0 a 2 comentarios y ningún cambio al `.md` |
 
-#### 12.7.7 Por confirmar al implementar
+#### 12.7.7 Resuelto por el spike 041
 
-No se pudieron verificar en la documentación; el primer ticket los confirma y, si algo difiere, se corrige esta sección antes de seguir:
-
-- Los valores exactos de `SDKAssistantMessageError`, para separar autenticación, límite de uso y modelo desconocido (regla 7).
-- Que `tools: []` quite todas las herramientas nativas y que `permissionMode: "dontAsk"` niegue sin preguntar cualquier herramienta fuera de `allowedTools`. Si no, se agrega `canUseTool` que devuelva `deny` para todo lo que no empiece con `mcp__maca__`.
-- El campo de `CallToolResult` para errores (`isError`) en el `tool()` del SDK.
-- Cómo sondear `claudeCodeStatus()` sin gastar cuota: `accountInfo()` de `Query`, o un `query` que se cierra tras el mensaje `system` `init`.
+Los puntos abiertos se respondieron con el SDK real; el detalle y la salida literal están en `docs/engine/claude-code-spike.md`. Queda sin probar: el valor `rate_limit` (no se puede forzar), `accountInfo()` con `ANTHROPIC_API_KEY` y el binario incluido del SDK con la sesión del host (el spike usó el `claude` del host). Los dos últimos se verifican en 046 y en E10.
 
 **Fuera de esta sección:** el servidor MCP **externo**, para que Claude, desde cualquier lado, lea y escriba en la libreta. Es otra pieza, con su propia sección cuando toque.
 

@@ -1,8 +1,9 @@
 # 041 — Spike del Claude Agent SDK
 
-**Estado:** en curso
+**Estado:** aprobado
 **Modelo asignado:** sonnet (investigación con código real; las respuestas fijan el contrato de 045)
-**Historial:** —
+**Historial:**
+- Intento 1 (sonnet, rama `task/041-spike-agent-sdk` @ 4b225d3): aprobado. Las 6 preguntas respondidas con salida real; correcciones aplicadas por el líder a SPEC §12.7.
 **Plan:** `SPEC.md` §12.7, sobre todo §12.7.7
 
 ## Objetivo

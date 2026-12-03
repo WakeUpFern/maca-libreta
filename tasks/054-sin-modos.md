@@ -1,6 +1,6 @@
 # 054 — Núcleo sin modos
 
-**Estado:** pendiente (espera aprobación de Fernando)
+**Estado:** pendiente
 **Modelo asignado:** sonnet (toca esquemas, turno, motor Claude Code, API externa y pruebas a la vez)
 **Historial:** —
 **Plan:** `/mnt/project-files/maca/propuesta-simplificar-riddled.md`

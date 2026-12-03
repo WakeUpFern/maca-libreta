@@ -1,6 +1,6 @@
 # 057 — SPEC y docs sin modos ni router
 
-**Estado:** pendiente (espera aprobación de Fernando; va primero, CLAUDE.md pide actualizar SPEC antes del código)
+**Estado:** pendiente va primero, CLAUDE.md pide actualizar SPEC antes del código)
 **Modelo asignado:** haiku (solo texto)
 **Historial:** —
 
@@ -17,9 +17,9 @@ Que SPEC.md y los docs describan la libreta sin modos ni router.
 
 - Nuevo supuesto: Maca siempre lee; el modelo decide si comenta; solo escribe cuando la persona lo pide.
 - Invariante en `CLAUDE.md`: «Un turno que Maca inicia por su cuenta nunca cambia el `.md`».
-- §16 se borra. `docs/router/` y `docs/plan-buddy.md` se borran (quedan en git).
+- §16: el router es un portero opcional que se configura solo en `config.json`; sin router, el buddy corre `think` y el modelo decide. Se quitan `buddy.enabled` y `cooldownMinutes`. `docs/plan-buddy.md` pasa a histórico.
 - S29: el agente externo puede editar cualquier nota.
 
 ## Criterios de aceptación
 
-- `grep -n "modo comentar\|modo escribir\|router" SPEC.md CLAUDE.md README.md` no encuentra reglas vigentes.
+- `grep -n "modo comentar\|modo escribir\|proactividad apagada\|buddy.enabled" SPEC.md CLAUDE.md README.md` no encuentra reglas vigentes.

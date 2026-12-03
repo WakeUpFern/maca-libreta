@@ -1,6 +1,6 @@
 # 055 — Buddy siempre activo, router opcional
 
-**Estado:** aprobado
+**Estado:** integrado (7839634)
 **Modelo asignado:** sonnet (cambia la decisión del buddy y borra rutas y config)
 **Historial:** sonnet, intento 1: PASS con un desvío de SPEC §9.4; feedback abajo. Sonnet, ronda 1 (1bcdda0): PASS, aprobado.
 **Plan:** `/mnt/project-files/maca/propuesta-simplificar-riddled.md`. Fernando eligió el 2026-12-03 conservar el router Laya como portero opcional, sin opciones en la interfaz.

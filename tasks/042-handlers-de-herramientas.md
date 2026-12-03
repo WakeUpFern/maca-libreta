@@ -1,8 +1,9 @@
 # 042 — Separar la lógica de las herramientas de su envoltura del AI SDK
 
-**Estado:** en curso
+**Estado:** aprobado
 **Modelo asignado:** haiku (refactor de un archivo con interfaz dada; las pruebas actuales lo cubren)
-**Historial:** —
+**Historial:**
+- Intento 1 (haiku, rama `task/042-handlers-de-herramientas` @ 02a8a50): aprobado. 598 pruebas en verde; AC2b sin cambios.
 **Plan:** `SPEC.md` §12.7.3
 
 ## Objetivo

@@ -30,7 +30,7 @@ Cada pregunta abierta de la descripción tiene aquí una decisión. Todas son **
 
 | # | Pregunta | Decisión (supuesto) | Por qué |
 | --- | --- | --- | --- |
-| S1 | ¿Dónde corre el MVP? | **Confirmado: Docker.** Se entrega `Dockerfile` y `docker-compose.yml`; el vault se monta como volumen y el puerto se publica solo en `127.0.0.1`. Para desarrollo sigue existiendo `pnpm dev`. | Preferencia de Fernando. El servidor necesita disco persistente y git del sistema, que la imagen incluye. |
+| S1 | ¿Dónde corre el MVP? | **Confirmado (2026-12-03): en el host.** La forma principal de correr Maca es `pnpm build && pnpm start` (o `pnpm dev`) en la máquina del usuario, escuchando solo en `127.0.0.1`. Así el motor Claude Code (§12.7) usa directo el binario `claude` y la sesión del usuario. `Dockerfile` y `docker-compose.yml` se conservan como opción secundaria para quien use solo proveedores HTTP u Ollama; con Docker el motor `claude-code` no está disponible. | Cambió de Docker a host al elegir Claude Code como motor: montar `~/.claude` en un contenedor complica la instalación y expone la sesión. Antes: Docker por preferencia de Fernando (2026-12-01). |
 | S2 | ¿Un repo por usuario o por carpeta? | **Confirmado: modelo de vault como Obsidian.** El usuario elige una carpeta (el *vault*) y esa carpeta es un repo git con todas sus notas. Una instancia del servidor sirve un vault a la vez, fijado con `MACA_VAULT_DIR` (en Docker, el volumen montado en `/vault`). Si la carpeta no es repo, el servidor hace `git init` y un commit inicial. Cambiar de vault desde la interfaz queda para después. | Un solo historial, un solo lock, un solo remoto por vault. |
 | S3 | ¿Modo escribir edita directo o propone? | **Confirmado: edita directo.** Cada turno es un commit revertible con un clic. | Git ya da revisión y reversa. |
 | S4 | Proveedores | **Confirmado (2026-12-03): motor intercambiable, Claude Code como motor principal.** Maca es una herramienta personal y open source, no un SaaS: quien la clona la instala en su máquina y usa el agente o modelo que ya paga. El motor por defecto es **Claude Code a través del Claude Agent SDK**, con la sesión que cada persona ya tiene iniciada en su Claude Code (Maca nunca ve ni guarda credenciales). Los proveedores **compatible con OpenAI** (NIM, DeepSeek, Qwen, OpenRouter, etc.), **Ollama** y Anthropic con API key siguen como alternativas en la misma capa. Detalle en [12.7](#127-motor-claude-code-propuesta). | El costo marginal es cero para quien ya paga una suscripción, y nadie depende de un servidor de Maca. Un motor intercambiable deja que cada quien use lo que tenga. |
@@ -782,7 +782,16 @@ Modelo efectivo de un turno = `settings.model ?? config.defaultModel`. El select
 - **No se usa gptel.** El cliente final de Emacs es un plugin propio que habla con la API de este servidor; el agente vive en el servidor.
 - Para quien no tenga Claude Code siguen `openai-compatible` y `ollama`. El costo de esos proveedores se controla con el contador de tokens.
 
-**Pendiente:** verificar en los términos vigentes de Anthropic que usar el Agent SDK con el login de suscripción sirve para una herramienta personal instalada por cada persona. Si no sirviera, el motor `claude-code` pide `ANTHROPIC_API_KEY` y lo demás no cambia.
+**Términos de uso (revisado 2026-12-03, investigación de Fernando):**
+
+- *Fuente oficial* (`code.claude.com/docs/en/legal-and-compliance`): el login de suscripción está pensado para el uso ordinario de Claude Code. Correr el SDK en tu propia máquina, heredando tu sesión, para tus propios flujos cuenta como uso individual. Anthropic pide que quienes **construyen productos** sobre el SDK usen API keys. Tampoco se permite modificar el binario de Claude Code ni desactivar sus métodos de autenticación.
+- *Sin confirmar* (solo un hilo de Reddit): que los planes Max y Team incluyan una cuota mensual de créditos de API para el SDK y `claude -p`, separada de los límites del chat. No se diseña nada que dependa de esto hasta tener una fuente oficial.
+
+**Consecuencias para Maca:**
+
+- Cada persona clona Maca, la corre en su máquina y usa su propia sesión. Eso es uso individual. Maca no se distribuye como un servicio con login de Claude.
+- El motor `claude-code` acepta las dos vías de autenticación del SDK: la sesión de Claude Code o `ANTHROPIC_API_KEY` en el entorno. El README explica las dos y recomienda la API key a quien quiera usar Maca de una forma que no sea uso personal.
+- Maca usa el binario oficial sin modificarlo y no toca su autenticación.
 
 ### 12.4 Variables de entorno
 
@@ -855,7 +864,7 @@ export function generationSettings(provider: ProviderConfig, params: GenerationP
 3. **Sesión por nota.** Una sesión en streaming por nota abierta, que recibe los diffs como mensajes. Se cierra tras N minutos sin actividad (supuesto: 15). Así no se paga el arranque en cada turno y Claude conserva el hilo de lo que viene pensando en esa nota. Los turnos explícitos (`explain`, `challenge`, etc.) pueden usar la misma sesión.
 4. **Ahorro de cuota.** Siguen el umbral de caracteres, el enfriamiento y Laya como portero. La suscripción tiene límites de uso, así que no cada guardado despierta a Claude.
 5. **Credenciales.** El SDK usa la sesión de Claude Code del usuario que corre el servidor. Maca no lee `~/.claude` ni lo registra en logs. `GET /api/providers` informa `configured` según si `claude` está instalado y con sesión, sin exponer nada más.
-6. **Dónde corre.** El SDK necesita el binario `claude` y la sesión del host. Con Docker (S1) hay que montar la configuración de Claude Code en el contenedor o correr el servidor en el host. **Abierto:** cuál de las dos. Para uso personal, correr en el host es lo más simple.
+6. **Dónde corre.** En el host (S1). El SDK usa el binario `claude` del `PATH` y la sesión del usuario que corre el servidor. No se monta `~/.claude` en ningún contenedor; dentro de Docker, `claude-code` aparece como no configurado.
 7. **Errores.** Si `claude` no está instalado o sin sesión, el turno termina con un error nuevo, `engine_unavailable`, con mensaje en español. El límite de uso alcanzado termina en `rate_limited`.
 
 **Fuera de esta propuesta:** el servidor MCP **externo** para que Claude, desde cualquier lado, lea y escriba en la libreta. Es otra pieza, con su propia sección cuando toque.

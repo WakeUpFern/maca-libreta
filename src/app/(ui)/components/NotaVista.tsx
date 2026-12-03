@@ -1,34 +1,30 @@
 "use client";
 
-import { Brain, History, MessageSquare, Pencil, Sparkles, SlidersHorizontal, Trash2 } from "lucide-react";
+import { Brain, History, MessageSquare, Pencil, SlidersHorizontal, Trash2 } from "lucide-react";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { TurnEvent } from "../../../core/agent/events";
-import { textoPeticiones } from "../../../lib/peticiones";
 import {
   ApiError,
   applyUrl,
   deleteNote,
-  markUnhelpful,
   renameNote,
   reopenComment,
-  replyComment,
   replyWithAiUrl,
   resolveComment,
 } from "../api";
 import { aplicarEvento, subrayados as calcularSubrayados, type Subrayado } from "../comentarios";
 import { aplicarEventoDibujo, clasificarDibujos } from "../dibujos";
 import type { Registro } from "../lienzo-dibujo";
-import { carpetaDe, contextoLeido, type ContextoLeido, textoContextoLeido } from "../contexto";
+import { carpetaDe } from "../contexto";
 import { noteTitle, toNotePath } from "../tree";
 import { useNota, type Guardado } from "../useNota";
-import { useBuddy, useProactividadActiva } from "../useBuddy";
+import { useBuddy } from "../useBuddy";
 import { useTurno, type ResultadoTurno } from "../useTurno";
 import type { Aviso } from "./AvisoFlotante";
 import { AjustesNota } from "./AjustesNota";
 import { Boton } from "./Boton";
 import { Campo } from "./Campo";
-import type { MensajeChat } from "./ChatNota";
 import { DibujosHuerfanos } from "./DibujosHuerfanos";
 import { Dialogo } from "./Dialogo";
 import { Editor } from "./Editor";
@@ -36,7 +32,8 @@ import { EncabezadoVista } from "./EncabezadoVista";
 import { EstadoVacio } from "./EstadoVacio";
 import { MenuMas } from "./MenuMas";
 import { PanelHistorial } from "./PanelHistorial";
-import { MenuSeleccion, type AccionSeleccion } from "./MenuSeleccion";
+import { MenuSeleccion } from "./MenuSeleccion";
+import type { RespuestaMaca } from "./HiloRespuesta";
 import { PanelComentarios } from "./PanelComentarios";
 import { Marca } from "./Marca";
 import { Pestanas } from "./Pestanas";
@@ -93,17 +90,16 @@ export function NotaVista({
   const [irA, setIrA] = useState<{ from: number; nonce: number } | null>(null);
   const [vistaEnVivo, setVistaEnVivo] = useState<string | null>(null);
   const [claveMenu, setClaveMenu] = useState(0);
-  const [mensajesChat, setMensajesChat] = useState<MensajeChat[]>([]);
+  const [respuestas, setRespuestas] = useState<RespuestaMaca[]>([]);
   const [historialAbierto, setHistorialAbierto] = useState(false);
   const registroDibujos = useRef<Registro>(new Map());
   const [ajustesAbierto, setAjustesAbierto] = useState(false);
-  const [uso, setUso] = useState<{ entrada: number | null; salida: number | null; peticiones: number | null } | null>(null);
-  const [contexto, setContexto] = useState<ContextoLeido | null>(null);
   const [enVuelo, setEnVuelo] = useState<readonly string[]>([]);
   const colaComentarios = useRef<Promise<unknown>>(Promise.resolve());
+  const comentariosDelTurno = useRef(0);
 
   const titulo = noteTitle(path);
-  const { carga, guardado, mensajeError, comentarios, setComentarios, dibujos, setDibujos, modo: modoNota, alCambiar, guardarAhora, refrescar } = useNota({
+  const { carga, guardado, mensajeError, comentarios, setComentarios, dibujos, setDibujos, alCambiar, guardarAhora, refrescar } = useNota({
     path,
     alRecargarPorConflicto: () =>
       alAvisar({ texto: `«${titulo}» cambió en tu carpeta. Cargué la versión nueva.`, tipo: "error" }),
@@ -112,58 +108,46 @@ export function NotaVista({
   const alEvento = useCallback(
     (evento: TurnEvent) => {
       if (evento.type === "comment.created" || evento.type === "comment.replied") {
+        if (evento.type === "comment.created") comentariosDelTurno.current += 1;
         setComentarios((actuales) => aplicarEvento(actuales, evento));
       } else if (evento.type === "drawing.start" || evento.type === "drawing.element") {
         setDibujos((actuales) => aplicarEventoDibujo(actuales, evento));
       } else if (evento.type === "note.preview") {
         setVistaEnVivo(evento.content);
       } else if (evento.type === "turn.start") {
-        setUso(null);
-        setContexto(null);
-      } else if (evento.type === "context.loaded") {
-        setContexto(contextoLeido(evento));
+        comentariosDelTurno.current = 0;
       } else if (evento.type === "memory.updated") {
         alAvisar({ texto: "Maca actualizó lo que recuerda de esta carpeta.", tipo: "listo" });
-      } else if (evento.type === "usage") {
-        setUso({ entrada: evento.inputTokens, salida: evento.outputTokens, peticiones: null });
-      } else if (evento.type === "turn.end" && evento.requests !== undefined) {
-        const peticiones = evento.requests;
-        setUso((actual) => ({ entrada: actual?.entrada ?? null, salida: actual?.salida ?? null, peticiones }));
       }
     },
     [setComentarios, setDibujos, alAvisar],
   );
 
   const alTerminar = useCallback(
-    async ({ accion, status, error, texto, pasos, segundos }: ResultadoTurno) => {
+    async ({ accion, status, error, texto }: ResultadoTurno) => {
       try {
         await refrescar();
       } catch {
         alAvisar({ texto: "No pude actualizar la nota después del turno. Recarga la página.", tipo: "error" });
       }
       setVistaEnVivo(null);
-      if (accion === "ask") {
-        setMensajesChat((actuales) => [...actuales, { rol: "ia", texto, pasos, segundos, ...(error ? { error } : {}) }]);
+      if (accion === "ask" && (error || (texto !== "" && comentariosDelTurno.current === 0))) {
+        const respuesta: RespuestaMaca = { id: `${Date.now()}`, texto, ...(error ? { error } : {}) };
+        setRespuestas((actuales) => [...actuales, respuesta]);
       } else if (error) {
         alAvisar({ texto: error, tipo: "error" });
       }
       if (status === "aborted") alAvisar({ texto: "Detuviste el turno. No se guardó ningún cambio de la IA.", tipo: "listo" });
-      else if (status === "noop" && !error) {
-        alAvisar({ texto: accion === "think" ? "Maca leyó y no tiene nada que agregar." : "La IA no cambió nada en la nota.", tipo: "listo" });
-      }
     },
     [refrescar, alAvisar],
   );
 
   const turno = useTurno({ antes: guardarAhora, alEvento, alTerminar });
-  const soloLectura =
-    turno.estado.activo && (modoNota === "write" || turno.estado.accion === "apply" || turno.estado.accion === "ask");
+  const soloLectura = turno.estado.activo;
   const textoActual = useRef("");
   textoActual.current = carga.fase === "lista" ? carga.texto : "";
-  const proactivaActiva = useProactividadActiva();
   const buddy = useBuddy({
     path,
-    activo: proactivaActiva,
     leerTexto: () => textoActual.current,
     alEventoTurno: alEvento,
     alTerminarTurno: () => {
@@ -179,39 +163,16 @@ export function NotaVista({
   );
   const huerfanosDibujo = useMemo(() => clasificarDibujos(dibujos).huerfanos, [dibujos]);
 
-  function revisar() {
+  function pedir(mensaje: string, seleccion?: { texto: string; from: number; to: number }) {
     alAbrirPanel();
-    void turno.lanzar("/api/turn", { action: "think", path }, "think");
-  }
-
-  function lanzarSeleccion(accion: AccionSeleccion, seleccion: { texto: string; from: number; to: number }) {
-    alAbrirPanel();
-    setClaveMenu((clave) => clave + 1);
-    void turno.lanzar(
-      "/api/turn",
-      { action: accion, path, selection: { text: seleccion.texto, range: { from: seleccion.from, to: seleccion.to } } },
-      accion,
-    );
-  }
-
-  function preguntar(pregunta: string, seleccion: { texto: string; from: number; to: number }) {
-    alAbrirPanel();
-    setClaveMenu((clave) => clave + 1);
-    void turno.lanzar(
-      "/api/turn",
-      {
-        action: "ask",
-        path,
-        selection: { text: seleccion.texto, range: { from: seleccion.from, to: seleccion.to } },
-        question: pregunta,
-      },
-      "ask",
-    );
-  }
-
-  function chatear(mensaje: string) {
-    setMensajesChat((actuales) => [...actuales, { rol: "persona", texto: mensaje }]);
-    void turno.lanzar("/api/turn", { action: "ask", path, message: mensaje }, "ask");
+    if (seleccion) setClaveMenu((clave) => clave + 1);
+    const cuerpo = {
+      action: "ask",
+      path,
+      message: mensaje,
+      ...(seleccion ? { selection: { text: seleccion.texto, range: { from: seleccion.from, to: seleccion.to } } } : {}),
+    };
+    void turno.lanzar("/api/turn", cuerpo, "ask");
   }
 
   function elegirDesdePanel(id: string | null) {
@@ -235,22 +196,7 @@ export function NotaVista({
     return resultado;
   }
 
-  async function responder(id: string, cuerpo: string, pedirIa: boolean): Promise<boolean> {
-    if (!pedirIa) {
-      return encolarComentario(id, async () => {
-        try {
-          const actualizado = await replyComment(path, id, cuerpo);
-          setComentarios((actuales) => actuales.map((c) => (c.id === id ? { ...c, thread: actualizado.thread } : c)));
-          return true;
-        } catch (error) {
-          alAvisar({
-            texto: error instanceof ApiError ? error.message : "No pude guardar tu respuesta. Vuelve a intentarlo.",
-            tipo: "error",
-          });
-          return false;
-        }
-      });
-    }
+  async function responder(id: string, cuerpo: string): Promise<boolean> {
     const propio = { author: "Tú", body: cuerpo, at: new Date().toISOString() };
     setComentarios((actuales) => actuales.map((c) => (c.id === id ? { ...c, thread: [...c.thread, propio] } : c)));
     const resultado = await turno.lanzar(replyWithAiUrl(path, id), { body: cuerpo, askAi: true }, "reply");
@@ -259,16 +205,6 @@ export function NotaVista({
 
   function aplicar(id: string) {
     void turno.lanzar(applyUrl(path, id), {}, "apply");
-  }
-
-  async function noAyudo(id: string) {
-    try {
-      await markUnhelpful(path, id);
-    } catch (error) {
-      alAvisar({ texto: error instanceof ApiError ? error.message : "No pude registrar que no te ayudó. Vuelve a intentarlo.", tipo: "error" });
-      return;
-    }
-    await cambiarEstado(id, "resolver");
   }
 
   function cambiarEstado(id: string, accion: "resolver" | "reabrir"): Promise<void> {
@@ -367,37 +303,7 @@ export function NotaVista({
         apoyo={apoyo}
         acciones={
           <>
-            <Boton
-              variante="principal"
-              icono={<Sparkles size={15} strokeWidth={1.75} aria-hidden="true" />}
-              disabled={carga.fase !== "lista" || turno.estado.activo}
-              cargando={turno.estado.activo && turno.estado.accion === "think"}
-              onClick={revisar}
-            >
-              Revisar la nota
-            </Boton>
             <Pestanas etiqueta="Modo de la nota" opciones={MODOS} valor={modo} alCambiar={setModo} />
-            {uso || contexto ? (
-              <div className="uso-turno" data-testid="uso-turno">
-                <span>Último turno</span>
-                {uso ? <span className="uso-cifra">{uso.entrada ?? "—"} entrada</span> : null}
-                {uso ? <span className="uso-cifra">{uso.salida ?? "—"} salida</span> : null}
-                {uso && uso.peticiones !== null ? <span className="uso-cifra">{textoPeticiones(uso.peticiones)}</span> : null}
-                {contexto && contexto.rutas.length > 0 ? (
-                  <details className="uso-contexto" data-testid="uso-contexto">
-                    <summary>
-                      {textoContextoLeido(contexto.rutas.length)}
-                      {contexto.recortado ? " (recortado)" : ""}
-                    </summary>
-                    <ul aria-label="Archivos de contexto leídos">
-                      {contexto.rutas.map((ruta) => (
-                        <li key={ruta}>{ruta}</li>
-                      ))}
-                    </ul>
-                  </details>
-                ) : null}
-              </div>
-            ) : null}
             <MenuMas
               acciones={[
                 {
@@ -465,8 +371,7 @@ export function NotaVista({
                   key={`${claveMenu}-${seleccion.from}-${seleccion.to}`}
                   seleccion={seleccion}
                   ocupado={turno.estado.activo}
-                  alAccion={lanzarSeleccion}
-                  alPreguntar={preguntar}
+                  alPedir={pedir}
                 />
               )}
             />
@@ -487,19 +392,15 @@ export function NotaVista({
             <PanelComentarios
               comentarios={comentarios}
               seleccionado={seleccionado}
-              modo={modoNota}
               turno={turno.estado}
               enVuelo={enVuelo}
-              mensajesChat={mensajesChat}
-              proactivos={buddy.proactivos}
-              decisiones={proactivaActiva ? buddy.decisiones : null}
+              respuestas={respuestas}
               alSeleccionar={elegirDesdePanel}
               alResolver={(id) => void cambiarEstado(id, "resolver")}
               alReabrir={(id) => void cambiarEstado(id, "reabrir")}
               alResponder={responder}
               alAplicar={aplicar}
-              alNoAyudo={(id) => void noAyudo(id)}
-              alChatear={chatear}
+              alPedir={pedir}
               alDetener={turno.detener}
             />,
             anfitrionPanel,

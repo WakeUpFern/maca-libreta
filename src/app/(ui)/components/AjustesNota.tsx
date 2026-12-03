@@ -1,8 +1,7 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useState } from "react";
 import type { ModelRef, NoteSettings } from "../../../core/schemas";
-import type { AiMode } from "../modo";
 import { ApiError, getNote, saveNoteSettings, type NoteSettingsPatch } from "../api";
 import { proveedorElegible } from "../claude-code";
 import { cargarCatalogo, mismoModelo, type Catalogo } from "../modelos";
@@ -30,13 +29,11 @@ type AjustesNotaProps = {
 /** Diálogo "Ajustes de la nota". Se monta al abrirlo y se desmonta al cerrarlo. */
 export function AjustesNota({ path, titulo, alCerrar, alGuardado, alAvisar }: AjustesNotaProps) {
   const [carga, setCarga] = useState<Carga>({ fase: "cargando" });
-  const [modo, setModo] = useState<AiMode>("comment");
   const [instrucciones, setInstrucciones] = useState("");
   const [proveedor, setProveedor] = useState("");
   const [modelo, setModelo] = useState("");
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const modoId = useId();
 
   useEffect(() => {
     let vigente = true;
@@ -127,36 +124,6 @@ export function AjustesNota({ path, titulo, alCerrar, alGuardado, alAvisar }: Aj
       ) : null}
       {carga.fase === "lista" ? (
         <div className="ajustes">
-          <fieldset className="ajustes-modo">
-            <legend className="campo-etiqueta">Modo de la IA</legend>
-            <label className="ajustes-opcion">
-              <input
-                type="radio"
-                name={`${modoId}-modo`}
-                value="comment"
-                checked={modo === "comment"}
-                onChange={() => setModo("comment")}
-              />
-              <span>
-                <strong>Comentar</strong>
-                <span className="campo-ayuda">La IA deja comentarios y nunca cambia el texto.</span>
-              </span>
-            </label>
-            <label className="ajustes-opcion">
-              <input
-                type="radio"
-                name={`${modoId}-modo`}
-                value="write"
-                checked={modo === "write"}
-                onChange={() => setModo("write")}
-              />
-              <span>
-                <strong>Escribir</strong>
-                <span className="campo-ayuda">La IA puede escribir directo en la nota y responder en el chat.</span>
-              </span>
-            </label>
-          </fieldset>
-
           <AreaCampo
             etiqueta="Instrucciones para la IA"
             ayuda="Se suman a las reglas generales. Ejemplo: responde en tono breve."

@@ -1,10 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BuddyDecisionEventSchema, type TurnEvent, TurnEventSchema } from "../../core/agent/events";
+import { type TurnEvent, TurnEventSchema } from "../../core/agent/events";
 import type { Range } from "../../core/schemas";
-import { getBuddyDecisions } from "./api";
-import { agregarDecision, type DecisionLista, rangoCambiado } from "./proactividad";
+import { rangoCambiado } from "./rango";
 
 /** Lo que dura como mínimo «Maca está leyendo…» para que un turno rápido no parpadee. */
 export const LECTURA_MINIMA_MS = 1500;
@@ -15,8 +14,6 @@ const TIPOS_TURNO: readonly string[] = TurnEventSchema.options.map((opcion) => o
 
 type Opciones = {
   path: string;
-  /** `AppConfig.buddy.enabled`: con false no se abre el canal ni se muestra nada. */
-  activo: boolean;
   leerTexto: () => string;
   alEventoTurno: (evento: TurnEvent) => void;
   alTerminarTurno: () => void;
@@ -25,24 +22,18 @@ type Opciones = {
 export type EstadoBuddy = {
   leyendo: boolean;
   rango: Range | null;
-  decisiones: readonly DecisionLista[];
-  /** Comentarios que Maca dejó por su cuenta, también los de sesiones anteriores. */
-  proactivos: ReadonlySet<string>;
 };
 
-/** Escucha `GET /api/buddy/events?path=` mientras la proactividad esté encendida. */
-export function useBuddy({ path, activo, leerTexto, alEventoTurno, alTerminarTurno }: Opciones): EstadoBuddy {
+/** Escucha `GET /api/buddy/events?path=`: los turnos que Maca lanza por su cuenta tras un cambio guardado. */
+export function useBuddy({ path, leerTexto, alEventoTurno, alTerminarTurno }: Opciones): EstadoBuddy {
   const [leyendo, setLeyendo] = useState(false);
   const [rango, setRango] = useState<Range | null>(null);
-  const [decisiones, setDecisiones] = useState<readonly DecisionLista[]>([]);
-  const [proactivos, setProactivos] = useState<ReadonlySet<string>>(new Set());
 
   const callbacks = useRef({ leerTexto, alEventoTurno, alTerminarTurno });
   callbacks.current = { leerTexto, alEventoTurno, alTerminarTurno };
   const base = useRef<string | null>(null);
   const desde = useRef(0);
   const temporizador = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const contador = useRef(0);
 
   const limpiarTemporizador = useCallback(() => {
     if (temporizador.current) clearTimeout(temporizador.current);
@@ -56,60 +47,23 @@ export function useBuddy({ path, activo, leerTexto, alEventoTurno, alTerminarTur
   }, [limpiarTemporizador]);
 
   useEffect(() => {
-    let vigente = true;
-    setProactivos(new Set());
-    getBuddyDecisions(path).then(
-      (historial) => {
-        if (!vigente) return;
-        setProactivos((actuales) => new Set([...actuales, ...historial.flatMap((registro) => registro.commentIds)]));
-      },
-      () => undefined,
-    );
-    return () => {
-      vigente = false;
-    };
-  }, [path]);
-
-  useEffect(() => {
-    setDecisiones([]);
     dejarDeLeer();
-    base.current = null;
-    if (!activo) return;
     base.current = callbacks.current.leerTexto();
     const fuente = new EventSource(`/api/buddy/events?path=${encodeURIComponent(path)}`);
-
-    const alDecidir = (crudo: MessageEvent<string>) => {
-      const analizado = BuddyDecisionEventSchema.safeParse(JSON.parse(crudo.data));
-      if (!analizado.success) return;
-      const decision = analizado.data;
-      const actual = callbacks.current.leerTexto();
-      const cambio = base.current === null ? null : rangoCambiado(base.current, actual);
-      base.current = actual;
-      contador.current += 1;
-      setDecisiones((lista) =>
-        agregarDecision(lista, {
-          id: `${Date.now()}-${contador.current}`,
-          at: new Date().toISOString(),
-          intervene: decision.intervene,
-          how: decision.how,
-          confidence: decision.confidence,
-          reason: decision.reason,
-        }),
-      );
-      if (!decision.intervene || decision.how === "callar") return;
-      limpiarTemporizador();
-      desde.current = Date.now();
-      setRango(cambio);
-      setLeyendo(true);
-      temporizador.current = setTimeout(dejarDeLeer, LECTURA_MAXIMA_MS);
-    };
 
     const alTurno = (crudo: MessageEvent<string>) => {
       const analizado = TurnEventSchema.safeParse(JSON.parse(crudo.data));
       if (!analizado.success) return;
       const evento = analizado.data;
-      if (evento.type === "comment.created") {
-        setProactivos((actuales) => new Set(actuales).add(evento.comment.id));
+      if (evento.type === "turn.start") {
+        const actual = callbacks.current.leerTexto();
+        const cambio = base.current === null ? null : rangoCambiado(base.current, actual);
+        base.current = actual;
+        limpiarTemporizador();
+        desde.current = Date.now();
+        setRango(cambio);
+        setLeyendo(true);
+        temporizador.current = setTimeout(dejarDeLeer, LECTURA_MAXIMA_MS);
       }
       callbacks.current.alEventoTurno(evento);
       if (evento.type !== "turn.end") return;
@@ -118,18 +72,12 @@ export function useBuddy({ path, activo, leerTexto, alEventoTurno, alTerminarTur
       temporizador.current = setTimeout(dejarDeLeer, Math.max(0, LECTURA_MINIMA_MS - (Date.now() - desde.current)));
     };
 
-    fuente.addEventListener("buddy.decision", alDecidir as EventListener);
     for (const tipo of TIPOS_TURNO) fuente.addEventListener(tipo, alTurno as EventListener);
     return () => {
       fuente.close();
       limpiarTemporizador();
     };
-  }, [path, activo, dejarDeLeer, limpiarTemporizador]);
+  }, [path, dejarDeLeer, limpiarTemporizador]);
 
-  return { leyendo: activo && leyendo, rango: activo ? rango : null, decisiones: activo ? decisiones : [], proactivos };
-}
-
-/** Maca siempre lee (055); 056 quita este hook junto con el interruptor. */
-export function useProactividadActiva(): boolean {
-  return true;
+  return { leyendo, rango };
 }

@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AiMode } from "./modo";
 import { ApiError, getNote, saveNote, saveNoteOnLeave, type NoteDoc } from "./api";
 import type { ComentarioVista } from "./comentarios";
 import { type DibujoVista, dibujoDesdeServidor } from "./dibujos";
@@ -26,7 +25,6 @@ export function useNota({ path, alRecargarPorConflicto }: Opciones) {
   const [mensajeError, setMensajeError] = useState<string | null>(null);
   const [comentarios, setComentarios] = useState<ComentarioVista[]>([]);
   const [dibujos, setDibujos] = useState<DibujoVista[]>([]);
-  const [modo] = useState<AiMode>("write");
 
   const version = useRef(0);
   const hash = useRef("");
@@ -153,5 +151,5 @@ export function useNota({ path, alRecargarPorConflicto }: Opciones) {
     };
   }, [path, guardarAhora]);
 
-  return { carga, guardado, mensajeError, comentarios, setComentarios, dibujos, setDibujos, modo, alCambiar, guardarAhora, refrescar };
+  return { carga, guardado, mensajeError, comentarios, setComentarios, dibujos, setDibujos, alCambiar, guardarAhora, refrescar };
 }

@@ -1,12 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { segundosRestantes, textoPeticiones } from "../../src/lib/peticiones";
-
-describe("textoPeticiones", () => {
-  it("singular y plural", () => {
-    expect(textoPeticiones(1)).toBe("1 petición");
-    expect(textoPeticiones(3)).toBe("3 peticiones");
-  });
-});
+import { segundosRestantes } from "../../src/lib/peticiones";
 
 describe("segundosRestantes", () => {
   it("cuenta hacia atrás sin bajar de cero", () => {

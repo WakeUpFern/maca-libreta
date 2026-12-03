@@ -1,25 +1,20 @@
 "use client";
 
-import { MessageCircleQuestionMark, Sparkles } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { Boton } from "./Boton";
 import { Campo } from "./Campo";
 import type { SeleccionEditor } from "./Editor";
-
-export type AccionSeleccion = "think";
 
 const ANCHO_MENU = 540;
 
 type MenuSeleccionProps = {
   seleccion: SeleccionEditor;
   ocupado: boolean;
-  alAccion: (accion: AccionSeleccion, seleccion: SeleccionEditor) => void;
-  alPreguntar: (pregunta: string, seleccion: SeleccionEditor) => void;
+  alPedir: (mensaje: string, seleccion: SeleccionEditor) => void;
 };
 
-export function MenuSeleccion({ seleccion, ocupado, alAccion, alPreguntar }: MenuSeleccionProps) {
-  const [preguntando, setPreguntando] = useState(false);
-  const [pregunta, setPregunta] = useState("");
+export function MenuSeleccion({ seleccion, ocupado, alPedir }: MenuSeleccionProps) {
+  const [mensaje, setMensaje] = useState("");
 
   const encima = seleccion.arriba > 96;
   const posicion = encima ? { bottom: seleccion.alto - seleccion.arriba + 8 } : { top: seleccion.abajo + 8 };
@@ -27,9 +22,9 @@ export function MenuSeleccion({ seleccion, ocupado, alAccion, alPreguntar }: Men
 
   function enviar(evento: FormEvent) {
     evento.preventDefault();
-    const texto = pregunta.trim();
+    const texto = mensaje.trim();
     if (texto === "") return;
-    alPreguntar(texto, seleccion);
+    alPedir(texto, seleccion);
   }
 
   return (
@@ -41,45 +36,20 @@ export function MenuSeleccion({ seleccion, ocupado, alAccion, alPreguntar }: Men
       onMouseDown={(evento) => {
         if (!(evento.target instanceof Element && evento.target.closest("input"))) evento.preventDefault();
       }}
-      onKeyDown={(evento) => {
-        if (evento.key === "Escape") setPreguntando(false);
-      }}
     >
-      {preguntando ? (
-        <form className="menu-seleccion-pregunta" onSubmit={enviar}>
-          <Campo
-            etiqueta="Tu pregunta sobre el pasaje"
-            ocultarEtiqueta
-            value={pregunta}
-            onChange={(evento) => setPregunta(evento.target.value)}
-            placeholder="¿Qué quieres preguntar sobre este pasaje?"
-            autoComplete="off"
-            autoFocus
-          />
-          <Boton variante="solido" type="submit" disabled={ocupado || pregunta.trim() === ""}>
-            Preguntar
-          </Boton>
-        </form>
-      ) : (
-        <>
-          <Boton
-            variante="texto"
-            disabled={ocupado}
-            icono={<Sparkles size={15} strokeWidth={1.75} aria-hidden="true" />}
-            onClick={() => alAccion("think", seleccion)}
-          >
-            Pensar conmigo
-          </Boton>
-          <Boton
-            variante="texto"
-            disabled={ocupado}
-            icono={<MessageCircleQuestionMark size={15} strokeWidth={1.75} aria-hidden="true" />}
-            onClick={() => setPreguntando(true)}
-          >
-            Preguntar…
-          </Boton>
-        </>
-      )}
+      <form className="menu-seleccion-pregunta" onSubmit={enviar}>
+        <Campo
+          etiqueta="Pídele a Maca"
+          ocultarEtiqueta
+          value={mensaje}
+          onChange={(evento) => setMensaje(evento.target.value)}
+          placeholder="Pídele a Maca"
+          autoComplete="off"
+        />
+        <Boton variante="solido" type="submit" disabled={ocupado || mensaje.trim() === ""}>
+          Enviar
+        </Boton>
+      </form>
     </div>
   );
 }

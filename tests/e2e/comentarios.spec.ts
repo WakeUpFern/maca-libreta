@@ -91,7 +91,6 @@ async function esperarGuardado(page: Page) {
 }
 
 async function esperarTurno(page: Page) {
-  await expect(page.getByRole("button", { name: "Revisar la nota" })).toBeEnabled();
   await expect(page.getByTestId("trabajando")).toHaveCount(0);
 }
 
@@ -154,18 +153,15 @@ test("AC4: editar una palabra dentro del texto comentado conserva el subrayado y
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/huerfano-${page.viewportSize()?.width ?? 0}.png` });
 });
 
-test("responder, responder a la IA, resolver y reabrir", async ({ page, request }) => {
+test("responder (siempre con la IA), resolver y reabrir", async ({ page, request }) => {
   await sembrar(request, "com/hilo.md");
   await abrir(page, "com/hilo.md");
   await page.locator(".cm-comentario").click();
   const hilo = page.getByTestId("hilo");
 
-  await hilo.getByLabel("Tu respuesta").fill("Porque lo leí en un artículo.");
-  await hilo.getByRole("button", { name: "Responder", exact: true }).click();
-  await expect(hilo).toContainText("Porque lo leí en un artículo.");
-
+  await expect(hilo.getByRole("button", { name: "Responder y pedir a la IA" })).toHaveCount(0);
   await hilo.getByLabel("Tu respuesta").fill("¿Y si no es cierto?");
-  await hilo.getByRole("button", { name: "Responder y pedir a la IA" }).click();
+  await hilo.getByRole("button", { name: "Responder", exact: true }).click();
   await expect(hilo).toContainText("Respuesta de prueba del modelo simulado.");
   await expect(hilo).toContainText("¿Y si no es cierto?");
   await esperarTurno(page);
@@ -223,19 +219,13 @@ test("Aplicar en una sugerencia cambia el texto de la nota", async ({ page, requ
   await esperarTurno(page);
 });
 
-test("Revisar la nota y las acciones sobre una selección crean comentarios en vivo", async ({ page, request }) => {
+test("pedirle algo a Maca sobre una selección crea un comentario en vivo", async ({ page, request }) => {
   const respuesta = await request.post("/api/notes", { data: { path: "com/accion.md", content: TEXTO } });
   expect(respuesta.status()).toBe(201);
   creadas.push("com/accion.md");
   await abrir(page, "com/accion.md");
   await abrirPanel(page);
-  await expect(page.getByText("Aún no hay comentarios")).toBeVisible();
-
-  await page.getByRole("button", { name: "Revisar la nota" }).click();
-  const tarjetas = page.getByTestId("comentario");
-  await expect(tarjetas).toHaveCount(1);
-  await expect(page.locator(".cm-comentario")).toHaveText(EXACTO);
-  await esperarTurno(page);
+  await expect(page.getByTestId("comentario")).toHaveCount(0);
 
   await editor(page).click();
   await page.keyboard.press("ControlOrMeta+Home");
@@ -244,34 +234,17 @@ test("Revisar la nota y las acciones sobre una selección crean comentarios en v
   await page.keyboard.press("Shift+End");
   const menu = page.getByRole("toolbar", { name: "Acciones sobre el texto seleccionado" });
   await expect(menu).toBeVisible();
-  for (const nombre of ["Pensar conmigo", "Preguntar…"]) {
-    await expect(menu.getByRole("button", { name: nombre })).toBeVisible();
-  }
+  await expect(menu.getByRole("button")).toHaveCount(1);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/menu-${page.viewportSize()?.width ?? 0}.png` });
 
-  await menu.getByRole("button", { name: "Pensar conmigo" }).click();
-  await expect(page.getByTestId("comentario").filter({ hasText: "Explicación" })).toHaveCount(1);
-  await expect
-    .poll(async () => {
-      const nota = await request.get(`/api/note?path=${encodeURIComponent("com/accion.md")}`);
-      return ((await nota.json()) as { drawings: unknown[] }).drawings.length;
-    })
-    .toBe(1);
-  await esperarTurno(page);
-
-  await editor(page).click();
-  await page.keyboard.press("ControlOrMeta+Home");
-  await page.keyboard.press("ArrowDown");
-  await page.keyboard.press("ArrowDown");
-  await page.keyboard.press("Shift+End");
-  await page.getByRole("button", { name: "Preguntar…" }).click();
-  await page.getByLabel("Tu pregunta sobre el pasaje").fill("¿Hay evidencia de esto?");
-  await page.getByRole("button", { name: "Preguntar" }).last().click();
-  await expect(page.getByTestId("comentario").filter({ hasText: "Pregunta" })).toHaveCount(2);
+  await menu.getByLabel("Pídele a Maca").fill("¿Hay evidencia de esto?");
+  await menu.getByRole("button", { name: "Enviar" }).click();
+  await expect(page.getByTestId("comentario").filter({ hasText: "Pregunta" })).toHaveCount(1);
+  await expect(page.locator(".cm-comentario")).toHaveText(EXACTO);
   await esperarTurno(page);
 });
 
-test("el chat solo aparece en modo escribir y edita la nota", async ({ page, request }) => {
+test("Pídele a Maca en el panel cambia la nota y la respuesta es un hilo más", async ({ page, request }) => {
   const respuesta = await request.post("/api/notes", { data: { path: "com/chat.md", content: TEXTO } });
   expect(respuesta.status()).toBe(201);
   creadas.push("com/chat.md");
@@ -280,19 +253,10 @@ test("el chat solo aparece en modo escribir y edita la nota", async ({ page, req
   await abrirPanel(page);
   await expect(page.getByRole("tab", { name: "Chat" })).toHaveCount(0);
 
-  const ajuste = await request.put(`/api/note/settings?path=${encodeURIComponent("com/chat.md")}`, {
-    data: { mode: "write" },
-  });
-  expect(ajuste.ok()).toBe(true);
-  await abrir(page, "com/chat.md");
-  await abrirPanel(page);
-  await page.getByRole("tab", { name: "Chat" }).click();
-
-  await page.getByLabel("Mensaje para la IA").fill("Marca la primera frase como revisada.");
-  await page.getByLabel("Mensaje para la IA").press("Enter");
-  await expect(page.getByTestId("chat-conversacion")).toContainText("Marca la primera frase como revisada.");
-  await expect(page.getByTestId("chat-conversacion")).toContainText("Trabajó 1 paso");
+  await page.getByLabel("Pídele a Maca").fill("Marca la primera frase como revisada.");
+  await page.getByLabel("Pídele a Maca").press("Enter");
   await expect(editor(page)).toContainText("(revisado por el modelo simulado)");
+  await expect(page.getByTestId("lista-comentarios").getByTestId("respuesta-maca")).toContainText("Listo.");
   await esperarTurno(page);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/chat-${page.viewportSize()?.width ?? 0}.png` });
 });

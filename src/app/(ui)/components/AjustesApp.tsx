@@ -7,7 +7,6 @@ import { ApiError, getConfig, putConfig } from "../api";
 import { NIVELES_CLAUDE, proveedorClaudeCode, proveedorElegible, type EsfuerzoClaude } from "../claude-code";
 import { esfuerzoDe, parametrosDe, type Esfuerzo, type ErroresAjustes } from "../esfuerzo";
 import { camposMemoriaDe, type CamposMemoria, memoriaDesdeCampos } from "../memoria-ajustes";
-import { camposProactividadDe, type CamposProactividad, EVENTO_CONFIG, proactividadDesdeCampos } from "../proactividad";
 import { cargarCatalogo, estiloSugerido, type Catalogo } from "../modelos";
 import type { Aviso } from "./AvisoFlotante";
 import { Boton } from "./Boton";
@@ -15,15 +14,13 @@ import { Campo } from "./Campo";
 import { CampoModelo } from "./CampoModelo";
 import { Dialogo } from "./Dialogo";
 import { Pestanas } from "./Pestanas";
-import { SeccionProactiva } from "./SeccionProactiva";
 
-type Seccion = "modelo" | "memoria" | "proactiva" | "avanzado";
+type Seccion = "modelo" | "memoria" | "avanzado";
 
 const SECCIONES = [
   { valor: "modelo", etiqueta: "Modelo" },
   { valor: "avanzado", etiqueta: "Avanzado" },
   { valor: "memoria", etiqueta: "Memoria" },
-  { valor: "proactiva", etiqueta: "Maca proactiva" },
 ] as const;
 
 const NIVELES: readonly { valor: Esfuerzo; etiqueta: string }[] = [
@@ -40,7 +37,7 @@ const ESTILOS: readonly { valor: ThinkingStyle; etiqueta: string }[] = [
   { valor: "reasoning-effort", etiqueta: "reasoning_effort (Kimi, DeepSeek)" },
 ];
 
-const ETIQUETA_SECCION: Record<Seccion, string> = { modelo: "Modelo", memoria: "Memoria", proactiva: "Maca proactiva", avanzado: "Avanzado" };
+const ETIQUETA_SECCION: Record<Seccion, string> = { modelo: "Modelo", memoria: "Memoria", avanzado: "Avanzado" };
 
 const PRESET_DE_NIVEL = { low: "bajo", medium: "medio", high: "alto" } as const;
 
@@ -97,7 +94,6 @@ export function AjustesApp({ abierto, alCerrar, alAvisar }: AjustesAppProps) {
   const [esfuerzoClaude, setEsfuerzoClaude] = useState<EsfuerzoClaude>("medium");
   const [estilo, setEstilo] = useState<ThinkingStyle>("none");
   const [memoria, setMemoria] = useState<CamposMemoria>({ enabled: true, personaInGit: true, proveedor: "", modelo: "" });
-  const [proactiva, setProactiva] = useState<CamposProactividad>({ enabled: false, router: "laya", umbral: 0.6, enfriamiento: "10" });
   const [errores, setErrores] = useState<ErroresAjustes>({});
   const [errorGeneral, setErrorGeneral] = useState<string | null>(null);
   const [guardando, setGuardando] = useState(false);
@@ -120,7 +116,6 @@ export function AjustesApp({ abierto, alCerrar, alAvisar }: AjustesAppProps) {
         setEstilo(estiloInicial(catalogo.config, defaultModel.provider, defaultModel.model));
         setEsfuerzoClaude(proveedorClaudeCode(catalogo.config, defaultModel.provider)?.effort ?? "medium");
         setMemoria(camposMemoriaDe(catalogo.config));
-        setProactiva(camposProactividadDe(catalogo.config));
         setCarga({ fase: "lista", catalogo });
       })
       .catch((fallo: unknown) => {
@@ -191,12 +186,6 @@ export function AjustesApp({ abierto, alCerrar, alAvisar }: AjustesAppProps) {
       setSeccion("memoria");
       return;
     }
-    const proactivaGuardable = proactividadDesdeCampos(catalogo.config, proactiva);
-    if (!proactivaGuardable.ok) {
-      setErrorGeneral(proactivaGuardable.error);
-      setSeccion("proactiva");
-      return;
-    }
     const memoriaEntrada = catalogo.proveedores.find((candidato) => candidato.id === memoria.proveedor);
     if (memoria.enabled && memoria.proveedor !== camposMemoriaDe(catalogo.config).proveedor && !(memoriaEntrada && proveedorElegible(memoriaEntrada))) {
       setErrorGeneral(`${memoria.proveedor}: ${memoriaEntrada?.motivo ?? "no está configurado"}. Elige otro proveedor para la memoria.`);
@@ -224,7 +213,6 @@ export function AjustesApp({ abierto, alCerrar, alAvisar }: AjustesAppProps) {
         ...actual,
         defaultModel,
         memory: memoriaGuardable.memory,
-        router: proactivaGuardable.router,
         providers: actual.providers.map((candidato) =>
           candidato.id !== proveedor || candidato.kind === "ollama"
             ? candidato
@@ -244,7 +232,6 @@ export function AjustesApp({ abierto, alCerrar, alAvisar }: AjustesAppProps) {
       if (Object.keys(params).length > 0) siguiente.generation[clave] = params;
       else delete siguiente.generation[clave];
       await putConfig(siguiente);
-      window.dispatchEvent(new Event(EVENTO_CONFIG));
       alAvisar({ texto: `Guardaste los ajustes de «${nombre}».`, tipo: "listo" });
       alCerrar();
     } catch (fallo) {
@@ -407,11 +394,6 @@ export function AjustesApp({ abierto, alCerrar, alAvisar }: AjustesAppProps) {
                     Tu perfil dice cómo prefieres trabajar. Si lo desactivas, queda solo en esta computadora y no viaja con tus notas.
                   </span>
                 </>
-              ) : seccion === "proactiva" ? (
-                <SeccionProactiva
-                  campos={proactiva}
-                  alCambiar={(patch) => setProactiva((actual) => ({ ...actual, ...patch }))}
-                />
               ) : esClaudeCode ? (
                 <p className="campo-ayuda">{AYUDA_AVANZADO_CLAUDE}</p>
               ) : (

@@ -1,8 +1,8 @@
 # 056 — Interfaz mínima
 
-**Estado:** pendiente (depende de 054 y 055)
+**Estado:** aprobado
 **Modelo asignado:** sonnet (varios componentes conectados)
-**Historial:** —
+**Historial:** sonnet, intento 1: ISSUES por e2e; el líder corrió `pnpm e2e` completo: 36 pasan, 2 skipped, 1 falla (`ajustes.spec.ts` «con Ollama…»), que asume Ollama por defecto y falla cuando `claude` está en el PATH (S27). Ajeno a este diff; aprobado.
 **Plan:** `/mnt/project-files/maca/propuesta-simplificar-riddled.md`, guía `docs/diseno/guia-febacode.md`
 
 ## Objetivo

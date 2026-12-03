@@ -1,12 +1,9 @@
 import { describe, expect, it } from "vitest";
-import type { TurnEvent } from "../../src/core/agent/events";
 import {
   carpetaDe,
-  contextoLeido,
   esMemoria,
   PLANTILLA_CONTEXTO,
   rutaContexto,
-  textoContextoLeido,
 } from "../../src/app/(ui)/contexto";
 import { buildTree } from "../../src/app/(ui)/tree";
 
@@ -20,24 +17,6 @@ describe("contexto de carpeta", () => {
     expect(rutaContexto("")).toBe("AGENTS.md");
     expect(carpetaDe("clase/uno/nota.md")).toBe("clase/uno");
     expect(carpetaDe("nota.md")).toBe("");
-  });
-
-  it("textoContextoLeido concuerda en singular y plural", () => {
-    expect(textoContextoLeido(1)).toBe("Leyó 1 archivo de contexto");
-    expect(textoContextoLeido(3)).toBe("Leyó 3 archivos de contexto");
-  });
-
-  it("contextoLeido junta las rutas y marca recortado si alguna fuente se recortó", () => {
-    const evento: Extract<TurnEvent, { type: "context.loaded" }> = {
-      type: "context.loaded",
-      turnId: "t",
-      totalBytes: 10,
-      sources: [
-        { kind: "folder", path: "a/AGENTS.md", truncated: false },
-        { kind: "memory", path: "a/.maca/memoria.md", truncated: true },
-      ],
-    };
-    expect(contextoLeido(evento)).toEqual({ rutas: ["a/AGENTS.md", "a/.maca/memoria.md"], recortado: true });
   });
 
   it("esMemoria reconoce solo el commit maca: memoria", () => {

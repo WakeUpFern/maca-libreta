@@ -39,9 +39,13 @@ async function scriptFor(repo: NotesRepo, input: TurnInput): Promise<Call[]> {
   const quote = firstSentence(content);
   switch (input.action) {
     case "ask":
-      return input.selection === undefined
-        ? [{ tool: "insert_after", input: { anchor_text: quote, new_text: " (revisado por el modelo simulado)" } }]
-        : [{ tool: "comment", input: { quote, kind: "question", body: "Comentario de prueba del modelo simulado." } }];
+      if (input.selection === undefined) {
+        return [{ tool: "insert_after", input: { anchor_text: quote, new_text: " (revisado por el modelo simulado)" } }];
+      }
+      return [
+        { tool: "comment", input: { quote, kind: "question", body: "Comentario de prueba del modelo simulado." } },
+        ...(/dibuja/i.test(input.message) ? [{ tool: "draw", input: { quote, title: "Boceto de prueba", svg: SVG } }] : []),
+      ];
     case "think":
       return [
         { tool: "comment", input: { quote, kind: "explanation", body: "Comentario de prueba del modelo simulado." } },

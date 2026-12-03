@@ -47,7 +47,7 @@ test.afterEach(async ({ request }) => {
   }
 });
 
-test("crear el contexto de la carpeta lo pone primero y un turno muestra que lo leyó", async ({ page, request }) => {
+test("crear el contexto de la carpeta lo pone primero", async ({ page, request }) => {
   await crearNota(request, NOTA);
   await abrirNota(page, NOTA);
 
@@ -61,12 +61,6 @@ test("crear el contexto de la carpeta lo pone primero y un turno muestra que lo 
 
   await arbol.getByRole("button", { name: "nota", exact: true }).click();
   await expect(editor(page)).toContainText("hipocampo");
-  await page.getByRole("button", { name: "Revisar la nota" }).click();
-  const barra = page.getByTestId("uso-turno");
-  await expect(barra).toContainText("Leyó 1 archivo de contexto");
-  await barra.getByText("Leyó 1 archivo de contexto").click();
-  await expect(barra.getByRole("list", { name: "Archivos de contexto leídos" })).toContainText(CONTEXTO);
-  await expect(page.getByTestId("trabajando")).toHaveCount(0);
 });
 
 test("lo que Maca recuerda se ve, se edita y su commit se puede revertir desde el historial", async ({ page, request }) => {

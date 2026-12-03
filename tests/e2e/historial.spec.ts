@@ -14,10 +14,6 @@ async function crearNota(request: APIRequestContext, path: string) {
   const respuesta = await request.post("/api/notes", { data: { path, content: TEXTO } });
   expect(respuesta.status()).toBe(201);
   creadas.push(path);
-  const ajuste = await request.put(`/api/note/settings?path=${encodeURIComponent(path)}`, {
-    data: { mode: "write" },
-  });
-  expect(ajuste.ok()).toBe(true);
 }
 
 async function abrirNota(page: Page, path: string) {
@@ -38,10 +34,8 @@ test("un turno de IA aparece marcado en el historial y revertirlo deja la nota c
   await abrirNota(page, path);
 
   await page.getByRole("button", { name: "Abrir comentarios" }).click();
-  await page.getByRole("tab", { name: "Chat" }).click();
-  await page.getByLabel("Mensaje para la IA").fill("Marca la primera frase como revisada.");
-  await page.getByLabel("Mensaje para la IA").press("Enter");
-  await expect(page.getByTestId("chat-conversacion")).toContainText("Trabajó 1 paso");
+  await page.getByLabel("Pídele a Maca").fill("Marca la primera frase como revisada.");
+  await page.getByLabel("Pídele a Maca").press("Enter");
   await expect(editor(page)).toContainText(MARCA_IA);
   await expect(page.getByTestId("trabajando")).toHaveCount(0);
 
@@ -76,9 +70,8 @@ test("revertir un cambio de la IA sobre líneas que el usuario editó después m
   await abrirNota(page, path);
 
   await page.getByRole("button", { name: "Abrir comentarios" }).click();
-  await page.getByRole("tab", { name: "Chat" }).click();
-  await page.getByLabel("Mensaje para la IA").fill("Marca la primera frase como revisada.");
-  await page.getByLabel("Mensaje para la IA").press("Enter");
+  await page.getByLabel("Pídele a Maca").fill("Marca la primera frase como revisada.");
+  await page.getByLabel("Pídele a Maca").press("Enter");
   await expect(editor(page)).toContainText(MARCA_IA);
   await expect(page.getByTestId("trabajando")).toHaveCount(0);
 

@@ -43,20 +43,27 @@ test.afterEach(async ({ request }) => {
   }
 });
 
-test("cambiar a modo escribir muestra el chat", async ({ page, request }) => {
-  const path = "ajustes/modo.md";
+test("no hay control de modo ni de proactividad", async ({ page, request }) => {
+  const path = "ajustes/sin-modo.md";
   await crearNota(request, path);
   await abrirNota(page, path);
   await abrirAjustes(page);
 
   const dialogo = dialogoAjustes(page);
-  await dialogo.getByLabel(/Escribir/).check();
-  await dialogo.getByRole("button", { name: "Guardar ajustes" }).click();
-  await expect(dialogo).toBeHidden();
+  await expect(dialogo.getByLabel("Instrucciones para la IA")).toBeVisible();
+  await expect(dialogo.getByRole("radio")).toHaveCount(0);
+  await expect(dialogo.getByText("Modo de la IA")).toHaveCount(0);
+  await dialogo.getByRole("button", { name: "Cancelar" }).click();
+
+  await page.getByRole("button", { name: "Ajustes de la app" }).click();
+  const app = page.getByRole("dialog", { name: "Ajustes", exact: true });
+  await expect(app.getByRole("tab", { name: "Modelo" })).toBeVisible();
+  await expect(app.getByRole("tab", { name: "Maca proactiva" })).toHaveCount(0);
+  await app.getByRole("button", { name: "Cancelar" }).click();
 
   await page.getByRole("button", { name: "Abrir comentarios" }).click();
-  await expect(page.getByRole("tab", { name: "Chat" })).toBeVisible();
-  if (SHOTS) await page.screenshot({ path: `${SHOTS}/ajustes-modo-escribir.png` });
+  await expect(page.getByRole("tab", { name: "Chat" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Revisar la nota" })).toHaveCount(0);
 });
 
 test("cambiar las instrucciones crea un commit del usuario solo con settings.json", async ({ page, request }) => {
@@ -86,31 +93,13 @@ test("cambiar las instrucciones crea un commit del usuario solo con settings.jso
   expect(((await nota.json()) as { settings: { instructions: string } }).settings.instructions).toBe(INSTRUCCIONES);
 });
 
-test("el contador muestra los tokens del último turno", async ({ page, request }) => {
-  const path = "ajustes/tokens.md";
-  await crearNota(request, path);
-  const ajuste = await request.put(`/api/note/settings?path=${encodeURIComponent(path)}`, { data: { mode: "write" } });
-  expect(ajuste.ok()).toBe(true);
-  await abrirNota(page, path);
-
-  await page.getByRole("button", { name: "Abrir comentarios" }).click();
-  await page.getByRole("tab", { name: "Chat" }).click();
-  await page.getByLabel("Mensaje para la IA").fill("Hola.");
-  await page.getByLabel("Mensaje para la IA").press("Enter");
-
-  const uso = page.getByTestId("uso-turno");
-  await expect(uso).toContainText(/\d+ entrada/);
-  await expect(uso).toContainText(/\d+ salida/);
-  await expect(uso).toContainText(/\d+ petici/);
-});
-
 test("en 1280 px el encabezado cabe en una fila", async ({ page, request }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   const path = "ajustes/fila.md";
   await crearNota(request, path);
   await abrirNota(page, path);
 
-  const revisar = await page.getByRole("button", { name: "Revisar la nota" }).boundingBox();
+  const revisar = await page.getByRole("tab", { name: "Editar" }).boundingBox();
   const mas = await page.getByRole("button", { name: "Más" }).boundingBox();
   expect(revisar).not.toBeNull();
   expect(mas).not.toBeNull();
@@ -307,7 +296,7 @@ test("reasoning.delta muestra «Estoy pensando» y el texto al desplegar", async
         codificador.encode(`event: ${tipo}\ndata: ${JSON.stringify({ type: tipo, turnId: "t1", ...datos })}\n\n`);
       const cuerpo = new ReadableStream<Uint8Array>({
         start(control) {
-          control.enqueue(marco("turn.start", { action: "think", model: { provider: "ai", model: "test" }, mode: "comment" }));
+          control.enqueue(marco("turn.start", { action: "ask", model: { provider: "ai", model: "test" }, mode: "write" }));
           control.enqueue(marco("reasoning.delta", { text: "Primero leo " }));
           control.enqueue(marco("reasoning.delta", { text: "la nota con calma." }));
           (window as unknown as { cerrarTurno: () => void }).cerrarTurno = () => {
@@ -320,7 +309,9 @@ test("reasoning.delta muestra «Estoy pensando» y el texto al desplegar", async
     };
   });
   await abrirNota(page, path);
-  await page.getByRole("button", { name: "Revisar la nota" }).click();
+  await page.getByRole("button", { name: "Abrir comentarios" }).click();
+  await page.getByLabel("Pídele a Maca").fill("Piensa conmigo.");
+  await page.getByLabel("Pídele a Maca").press("Enter");
 
   const estado = page.getByTestId("trabajando");
   await expect(estado).toContainText("Estoy pensando");

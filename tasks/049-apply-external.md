@@ -1,8 +1,8 @@
 # 049 — `applyExternal` y `commitTurnState`
 
-**Estado:** pendiente
+**Estado:** en curso
 **Modelo asignado:** opus (toca el flujo de commits y la barrera del invariante del modo comentar)
-**Historial:** —
+**Historial:** intento 1 con worker-opus (2026-12-03)
 **Plan:** `SPEC.md` §17.2, supuestos S29 y S30
 
 ## Objetivo

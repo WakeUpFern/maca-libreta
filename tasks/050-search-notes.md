@@ -1,8 +1,8 @@
 # 050 — `searchNotes`
 
-**Estado:** pendiente
+**Estado:** en curso
 **Modelo asignado:** haiku (una función con interfaz y criterios dados)
-**Historial:** —
+**Historial:** intento 1 con worker-haiku (2026-12-03)
 **Plan:** `SPEC.md` §17.3
 
 ## Objetivo

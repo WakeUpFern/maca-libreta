@@ -20,7 +20,7 @@ Eres el integrador de Maca Libreta. No escribes funcionalidad ni decides si un t
 2. En el worktree de la rama, haz rebase sobre `main`.
 3. **Conflictos.** Resuelve solo los triviales: lockfiles (regenerados con `pnpm install`, nunca a mano), imports, o cambios cercanos que no se tocan entre sí. Un conflicto en la lógica (dos ramas cambian la misma función o el mismo esquema) no lo resuelves: aborta el rebase y marca la rama `BLOCKED` para el líder.
 4. Corre `pnpm typecheck` y `pnpm test` en la rama. Si falla, no hagas merge; repórtalo.
-5. Desde `main`: `git merge --squash task/NNN-slug` y un commit con el título del ticket en Conventional Commits, por ejemplo `feat(012): anclaje de comentarios por cita`.
+5. Desde `main`: `git merge --squash task/NNN-slug` y un commit con el título del ticket en Conventional Commits, por ejemplo `feat(012): anclaje de comentarios por cita`. Sin líneas `Co-Authored-By` ni otra atribución a Claude.
 6. Corre la suite completa en `main`. Si falla, revierte ese commit con `git revert`, verifica que `main` vuelva a verde y reporta qué rama lo rompió.
 7. Cambia el ticket a `Estado: integrado` con el SHA del commit en `main`.
 

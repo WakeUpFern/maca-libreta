@@ -1,8 +1,8 @@
 # 052 — Servidor MCP por stdio
 
-**Estado:** pendiente
+**Estado:** en curso
 **Modelo asignado:** sonnet (proceso nuevo con cliente HTTP, validación y manejo de errores)
-**Historial:** —
+**Historial:** intento 1 con worker-sonnet (2026-12-03)
 **Plan:** `SPEC.md` §17.5 y supuesto S28
 
 ## Objetivo

@@ -1183,7 +1183,7 @@ La interfaz (011–015) sigue `docs/diseno/guia-febacode.md`.
 | 047 | Ajustes: proveedor Claude Code | Sonnet | 046 | 048 |
 | 048 | README: correr en el host con Claude Code | Haiku | 044 | 045, 046, 047 |
 
-**MCP externo (propuesta 2026-12-03).** Implementa §17. Tickets en `tasks/049` a `tasks/053`. Los supuestos S28–S31 se confirman antes de lanzar.
+**MCP externo (propuesta 2026-12-03).** Implementa §17. Tickets en `tasks/049` a `tasks/053`. Supuestos S28–S31 confirmados el 2026-12-03.
 
 | # | Ticket | Modelo inicial | Depende de | Paralelo con |
 | --- | --- | --- | --- | --- |
@@ -1208,7 +1208,7 @@ La interfaz (011–015) sigue `docs/diseno/guia-febacode.md`.
 
 ## 17. MCP externo
 
-**Estado: propuesta del 2026-12-03, sin implementar.** Supuestos S28–S31, pendientes de que Fernando los confirme.
+**Estado: en implementación.** Supuestos S28–S31 confirmados por Fernando el 2026-12-03.
 
 **Idea.** Es el otro sentido de §12.7: que Claude, desde cualquier lado (Claude Code en otra carpeta, Claude Desktop), lea y escriba en tu libreta. Maca expone un servidor MCP local. El agente usa su propia suscripción y Maca no llama a ningún modelo para esto.
 

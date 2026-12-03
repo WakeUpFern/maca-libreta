@@ -40,7 +40,7 @@ Todos los workers (`worker-haiku`, `worker-sonnet`, `worker-opus`) leen este arc
 1. Corre `pnpm typecheck` y `pnpm test`. Lee la salida real, no un resumen.
 2. Lee y aplica los skills `deslop` y `no-comments` de pstack sobre tu diff.
 3. Revisa las invariantes de `CLAUDE.md`: el modo comentar no cambia el `.md`, nada de secretos, SVG sanitizado, nada de OAuth propio de Claude.
-4. Commits con Conventional Commits y el número de ticket: `feat(012): anclaje por prefijo y sufijo`.
+4. Commits con Conventional Commits y el número de ticket: `feat(012): anclaje por prefijo y sufijo`. Sin líneas `Co-Authored-By` ni otra atribución a Claude.
 
 ## 5. Reporte final
 

@@ -1,6 +1,6 @@
 # 057 — SPEC y docs sin modos ni router
 
-**Estado:** aprobado
+**Estado:** integrado (705d6aa)
 **Modelo asignado:** haiku (solo texto)
 **Historial:** haiku, intento 1: PASS. El líder corrigió dos frases de §5.3 y la firma de `startBuddy`.
 

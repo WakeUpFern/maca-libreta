@@ -1045,7 +1045,7 @@ Reglas de la sesión:
 
 #### 12.7.5 Estado del motor
 
-`GET /api/providers` (§5) responde para `claude-code` con `{ id, kind, configured, models }`. `configured` sale de `claudeCodeStatus()` (`src/server/engines/claude-code.ts`): abre un `query` en streaming sin mensajes, llama a `accountInfo()` (~200 ms, no llama al modelo ni gasta cuota; 041 §4) y lo cierra. `configured = info.tokenSource !== "none"`; un binario ausente (excepción) → `false`. El resultado se guarda 60 s en caché. **Nunca** se devuelven ni se registran `email`, `organization` ni `subscriptionType`. Con `ANTHROPIC_API_KEY` en el entorno la regla no se probó en el spike: 046 lo confirma.
+`GET /api/providers` (§5) responde para `claude-code` con `{ id, kind, configured, models }`. `configured` sale de `claudeCodeStatus()` (`src/server/engines/claude-code.ts`): abre un `query` en streaming sin mensajes, llama a `accountInfo()` (~200 ms, no llama al modelo ni gasta cuota; 041 §4) y lo cierra. `configured = info.tokenSource !== "none" || (info.apiKeySource !== undefined && info.apiKeySource !== "none")`: con sesión de suscripción `tokenSource` no viene; con solo `ANTHROPIC_API_KEY`, `tokenSource` es `"none"` y `apiKeySource` es `"ANTHROPIC_API_KEY"` (046). `accountInfo()` no valida la key: una key inválida cuenta como configurada y el turno fallará con `engine_unavailable`. Un binario ausente (excepción) → `false`. El sondeo usa las mismas opciones de aislamiento que el motor (`tools: []`, `settingSources: []`, `strictMcpConfig: true`, `persistSession: false`). El resultado se guarda 60 s en caché. **Nunca** se devuelven ni se registran `email`, `organization` ni `subscriptionType`.
 
 #### 12.7.6 Pruebas (criterios de aceptación)
 

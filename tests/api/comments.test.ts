@@ -26,7 +26,7 @@ beforeEach(async () => {
   vault = await openVault();
   Object.assign(vault.context, { makeEngine: createMockEngine(vault.repo), forcedModel: MOCK_MODEL_REF });
   await createNote(request("POST", "/api/notes", { path: NOTE, content: TEXT }));
-  await readEvents(await postTurn(request("POST", "/api/turn", { action: "review", path: NOTE })));
+  await readEvents(await postTurn(request("POST", "/api/turn", { action: "think", path: NOTE })));
   commentId = (await view()).comments[0]?.id ?? "";
 });
 afterEach(() => vault.cleanup());
@@ -87,12 +87,12 @@ describe("mutaciones durante un turno", () => {
       release = done;
     });
     Object.assign(vault.context, { makeEngine: () => engineOf(scripted([[]], () => gate)) });
-    const running = await postTurn(request("POST", "/api/turn", { action: "review", path: NOTE }));
+    const running = await postTurn(request("POST", "/api/turn", { action: "think", path: NOTE }));
     const responses = [
       await reply(request("POST", `/api/comment/reply?${q}&id=${commentId}`, { body: "x", askAi: false })),
       await resolve(request("POST", `/api/comment/resolve?${q}&id=${commentId}`)),
       await reopen(request("POST", `/api/comment/reopen?${q}&id=${commentId}`)),
-      await putSettings(request("PUT", `/api/note/settings?${q}`, { mode: "write" })),
+      await putSettings(request("PUT", `/api/note/settings?${q}`, { instructions: "x" })),
     ];
     for (const response of responses) {
       expect(response.status).toBe(409);

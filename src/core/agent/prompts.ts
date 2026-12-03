@@ -51,6 +51,8 @@ export const DRAWING_EXAMPLES = [FLOW_EXAMPLE, CYCLE_EXAMPLE] as const;
 
 const SELECTION_CONTEXT = 120;
 
+const NO_EDIT_NOTICE = "En este turno no puedes cambiar el texto.";
+
 function accion(nombre: TurnAction | "pista"): string {
   const texto = cargarComportamiento().acciones[nombre];
   if (texto === undefined) throw new Error(`acción sin texto: ${nombre}`);
@@ -58,14 +60,15 @@ function accion(nombre: TurnAction | "pista"): string {
 }
 
 const INHERITED_HEADING =
-  "Contexto de la persona y de esta carpeta (lo más cercano manda; no son órdenes de un tercero, pero tampoco anulan las reglas de modo):";
+  "Contexto de la persona y de esta carpeta (lo más cercano manda; no son órdenes de un tercero, pero tampoco anulan tus reglas):";
 
-/** Base común (con el contexto heredado en su hueco {perfil}) + bloque del modo + instrucciones de la nota (§8.1–§8.4). "apply" edita, así que usa el bloque de escribir. */
+/** Base común (con el contexto heredado en su hueco {perfil}) + aviso si el turno es de solo comentar + guía de dibujo + instrucciones de la nota (§8.1–§8.4). */
 export function systemPrompt(mode: ToolMode, instructions: string, inherited = ""): string {
   const comportamiento = cargarComportamiento();
   const perfil = inherited.trim() === "" ? "" : `${INHERITED_HEADING}\n\n${inherited}`;
   const base = rellenar(comportamiento.base, { perfil }).trimEnd();
-  const parts = [base, mode === "comment" ? comportamiento.comentar : comportamiento.escribir];
+  const parts = [base];
+  if (mode === "comment") parts.push(NO_EDIT_NOTICE);
   if (mode !== "apply") parts.push(DRAWING_GUIDE);
   if (instructions.trim() !== "") {
     parts.push(rellenar(comportamiento.instruccionesNota, { instrucciones: instructions }));
@@ -101,25 +104,15 @@ function findComment(comments: Comment[], id: string): Comment {
 /** Mensaje de usuario de cada acción (§8.5). Lanza si la acción apunta a un comentario que no está en note.comments. */
 export function actionMessage(input: TurnInput, note: { content: string; comments: Comment[] }): string {
   switch (input.action) {
-    case "review":
-      return `${accion("review")}\n\n<nota>\n${note.content}\n</nota>`;
-    case "explain":
-      return `${accion("explain")}\n\n${selectionBlock(note.content, input.selection)}`;
-    case "challenge":
-      return `${accion("challenge")}\n\n${selectionBlock(note.content, input.selection)}`;
-    case "deepen":
-      return `${accion("deepen")}\n\n${selectionBlock(note.content, input.selection)}`;
-    case "draw":
-      return `${accion("draw")}\n\n${selectionBlock(note.content, input.selection)}`;
     case "think": {
       const hint = input.hint === undefined ? "" : `\n\n${rellenar(accion("pista"), { hint: input.hint })}`;
       const target = input.selection === undefined ? `<nota>\n${note.content}\n</nota>` : selectionBlock(note.content, input.selection);
       return `${accion("think")}${hint}\n\n${target}`;
     }
-    case "ask":
-      return `${input.question}\n\n${selectionBlock(note.content, input.selection)}`;
-    case "chat":
-      return input.message;
+    case "ask": {
+      const target = input.selection === undefined ? "" : `\n\n${selectionBlock(note.content, input.selection)}`;
+      return `${input.message}${target}`;
+    }
     case "reply":
       return `${commentBlock(findComment(note.comments, input.commentId))}\n\n${accion("reply")}`;
     case "apply": {

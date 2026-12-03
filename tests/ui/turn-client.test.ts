@@ -20,7 +20,7 @@ function streamOf(chunks: Uint8Array[] | string[]): ReadableStream<Uint8Array> {
 const start: TurnEvent = {
   type: "turn.start",
   turnId: "t1",
-  action: "review",
+  action: "think",
   model: { provider: "ai", model: "test" },
   mode: "comment",
 };
@@ -80,7 +80,7 @@ describe("postTurn", () => {
   it("devuelve el estado de turn.end y llama onEvent con cada evento", async () => {
     const seen: string[] = [];
     await withFetch(new Response(streamOf([frame(start), frame(end)])), async () => {
-      const status = await postTurn("/api/turn", { action: "review" }, { onEvent: (e) => seen.push(e.type) });
+      const status = await postTurn("/api/turn", { action: "think" }, { onEvent: (e) => seen.push(e.type) });
       expect(status).toBe("ok");
     });
     expect(seen).toEqual(["turn.start", "turn.end"]);

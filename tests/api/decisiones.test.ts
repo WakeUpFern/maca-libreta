@@ -34,7 +34,7 @@ beforeEach(async () => {
   vault = await openVault();
   Object.assign(vault.context, { makeEngine: createMockEngine(vault.repo), forcedModel: MOCK_MODEL_REF });
   await createNote(request("POST", "/api/notes", { path: NOTE, content: TEXT }));
-  await readEvents(await postTurn(request("POST", "/api/turn", { action: "review", path: NOTE })));
+  await readEvents(await postTurn(request("POST", "/api/turn", { action: "think", path: NOTE })));
   const comment = (await view()).comments[0];
   commentId = comment?.id ?? "";
   passage = comment?.anchor.exact ?? "";

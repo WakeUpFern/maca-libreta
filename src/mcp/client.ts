@@ -12,16 +12,13 @@ export class MacaError extends Error {
   }
 }
 
-const Mode = z.enum(["write", "comment"]);
-
 const NotesResponse = z.object({
-  notes: z.array(z.object({ path: z.string(), updatedAt: z.string(), mode: Mode })),
+  notes: z.array(z.object({ path: z.string(), updatedAt: z.string() })),
 });
 
 const NoteResponse = z.object({
   path: z.string(),
   content: z.string(),
-  mode: Mode,
   comments: z.array(
     z.object({
       id: z.string(),

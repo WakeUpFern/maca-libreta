@@ -307,7 +307,7 @@ test("reasoning.delta muestra «Estoy pensando» y el texto al desplegar", async
         codificador.encode(`event: ${tipo}\ndata: ${JSON.stringify({ type: tipo, turnId: "t1", ...datos })}\n\n`);
       const cuerpo = new ReadableStream<Uint8Array>({
         start(control) {
-          control.enqueue(marco("turn.start", { action: "review", model: { provider: "ai", model: "test" }, mode: "comment" }));
+          control.enqueue(marco("turn.start", { action: "think", model: { provider: "ai", model: "test" }, mode: "comment" }));
           control.enqueue(marco("reasoning.delta", { text: "Primero leo " }));
           control.enqueue(marco("reasoning.delta", { text: "la nota con calma." }));
           (window as unknown as { cerrarTurno: () => void }).cerrarTurno = () => {

@@ -182,15 +182,15 @@ describe("ProviderConfig", () => {
 });
 
 describe("NoteSettings", () => {
-  it("aplica los defaults de modo comentar e instrucciones vacías", () => {
+  it("aplica el default de instrucciones vacías", () => {
     const parsed = NoteSettings.parse({ version: 1 });
-    expect(parsed.mode).toBe("comment");
     expect(parsed.instructions).toBe("");
     expect(parsed.model).toBeUndefined();
   });
 
-  it("rechaza un modo desconocido", () => {
-    expect(NoteSettings.safeParse({ version: 1, mode: "editar" }).success).toBe(false);
+  it("ignora el campo mode de un settings.json viejo", () => {
+    const parsed = NoteSettings.parse({ version: 1, mode: "comment", instructions: "x" });
+    expect(parsed).toEqual({ version: 1, instructions: "x" });
   });
 });
 
@@ -199,15 +199,11 @@ describe("TurnRequest", () => {
   const selection = { text: "algo", range: { from: 0, to: 4 } };
 
   it.each([
-    { action: "review", path },
-    { action: "explain", path, selection },
-    { action: "challenge", path, selection },
-    { action: "deepen", path, selection },
-    { action: "draw", path, selection },
-    { action: "ask", path, selection, question: "¿qué?" },
-    { action: "chat", path, message: "hola" },
     { action: "think", path },
+    { action: "think", path, selection },
     { action: "think", path, selection, hint: "dibujar" },
+    { action: "ask", path, selection, message: "¿qué?" },
+    { action: "ask", path, message: "hola" },
   ])("acepta la acción $action", (request) => {
     expect(TurnRequest.safeParse(request).success).toBe(true);
   });
@@ -216,8 +212,12 @@ describe("TurnRequest", () => {
     expect(TurnRequest.safeParse({ action: "think", path, hint: "resumir" }).success).toBe(false);
   });
 
-  it("rechaza chat sin message", () => {
-    expect(TurnRequest.safeParse({ action: "chat", path }).success).toBe(false);
+  it("rechaza ask sin message", () => {
+    expect(TurnRequest.safeParse({ action: "ask", path }).success).toBe(false);
+  });
+
+  it.each(["review", "explain", "challenge", "deepen", "draw", "chat"])("rechaza la acción borrada %s", (action) => {
+    expect(TurnRequest.safeParse({ action, path, selection, message: "hola" }).success).toBe(false);
   });
 
   it("rechaza una acción desconocida", () => {
@@ -225,7 +225,7 @@ describe("TurnRequest", () => {
   });
 
   it("rechaza una ruta de nota inválida", () => {
-    expect(TurnRequest.safeParse({ action: "review", path: "../x.md" }).success).toBe(false);
+    expect(TurnRequest.safeParse({ action: "think", path: "../x.md" }).success).toBe(false);
   });
 });
 

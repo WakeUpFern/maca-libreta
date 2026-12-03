@@ -4,8 +4,6 @@ import { TurnAction } from "./events";
 
 export type Comportamiento = {
   base: string;
-  comentar: string;
-  escribir: string;
   dibujo: string;
   instruccionesNota: string;
   consolidar: string;
@@ -55,8 +53,6 @@ export function cargarComportamiento(): Comportamiento {
   if (!base.includes("{perfil}")) throw new Error("base.md no tiene el hueco {perfil}");
   cache = {
     base,
-    comentar: leer("comentar.md"),
-    escribir: leer("escribir.md"),
     dibujo: leer("dibujo.md"),
     instruccionesNota: leer("instrucciones-nota.md"),
     consolidar: leer("consolidar.md"),

@@ -5,14 +5,13 @@ import { runTurn } from "../core/agent/turn";
 import type { TurnRequest } from "../core/schemas";
 import { type AppContext, chooseEngine, getContext } from "./context";
 import { markOutcome } from "./decisions";
-import { HttpError } from "./http";
 import { readComments, readSettings, requireComment } from "./notes";
 import { sseResponse } from "./sse";
 
 type Run = (emit: (event: TurnEvent) => void, signal?: AbortSignal) => Promise<unknown>;
 
 /**
- * Valida lo que puede fallar con un código HTTP propio (nota inexistente, modo, comentario, proveedor)
+ * Valida lo que puede fallar con un código HTTP propio (nota inexistente, comentario, proveedor)
  * y recién entonces abre el stream. `runTurn` lanza turn_in_progress antes de emitir: sseResponse lo relanza.
  */
 export async function startTurn(request: Request, input: TurnInput): Promise<Response> {
@@ -32,9 +31,6 @@ export async function runProactiveThink(
 
 async function prepareTurn(context: AppContext, input: TurnInput): Promise<Run> {
   const settings = await readSettings(context.repo, input.path);
-  if (input.action === "chat" && settings.mode === "comment") {
-    throw new HttpError(409, "mode_mismatch", "chat solo existe en modo escribir");
-  }
   if (input.action === "reply" || input.action === "apply") {
     requireComment(await readComments(context.repo, input.path), input.commentId);
   }

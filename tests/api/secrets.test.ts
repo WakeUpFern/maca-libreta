@@ -59,7 +59,7 @@ describe("AC11: las keys nunca salen del entorno", () => {
     });
     const bodies: string[] = [];
     try {
-      const turn = { action: "review", path: NOTE };
+      const turn = { action: "think", path: NOTE };
       const good = await postTurn(request("POST", "/api/turn", turn));
       bodies.push(JSON.stringify(await readEvents(good)));
 

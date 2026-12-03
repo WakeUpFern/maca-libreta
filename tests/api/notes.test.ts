@@ -88,11 +88,11 @@ describe("notas por API", () => {
 
   it("PUT /api/note/settings fusiona parcialmente y commitea solo settings.json", async () => {
     await createNote(request("POST", "/api/notes", { path: "a.md", content: "x" }));
-    const response = await putSettings(request("PUT", `/api/note/settings?path=${notePath("a.md")}`, { mode: "write" }));
+    const response = await putSettings(request("PUT", `/api/note/settings?path=${notePath("a.md")}`, { instructions: "Tutéame." }));
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ version: 1, mode: "write", instructions: "" });
+    expect(await response.json()).toEqual({ version: 1, instructions: "Tutéame." });
     expect((await git("show", "--name-only", "--format=", "HEAD")).trim()).toBe("a.md.meta/settings.json");
-    const invalid = await putSettings(request("PUT", `/api/note/settings?path=${notePath("a.md")}`, { mode: "otro" }));
+    const invalid = await putSettings(request("PUT", `/api/note/settings?path=${notePath("a.md")}`, { mode: "write" }));
     expect(invalid.status).toBe(400);
   });
 });

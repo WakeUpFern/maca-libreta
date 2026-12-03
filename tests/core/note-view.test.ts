@@ -44,7 +44,7 @@ describe("loadNoteView", () => {
   it("sin meta: settings por defecto y listas vacías", async () => {
     const view = await loadNoteView(repo, NOTE);
     expect(NoteView.parse(view)).toBeTruthy();
-    expect(view.settings).toEqual({ version: 1, mode: "comment", instructions: "" });
+    expect(view.settings).toEqual({ version: 1, instructions: "" });
     expect(view.comments).toEqual([]);
     expect(view.drawings).toEqual([]);
     expect(view.content).toBe(TEXT);

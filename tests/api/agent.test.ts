@@ -63,21 +63,6 @@ describe("API del agente", () => {
     expect(postNoHeader.status).toBe(403);
   });
 
-  it("X1: replace en modo comentar da 422 tool_not_allowed y el .md queda igual", async () => {
-    await seed();
-    const before = await readFile(join(vault.dir, "a.md"), "utf8");
-    const head = await git("rev-parse", "HEAD");
-    const response = await postOp(
-      agentRequest("POST", OP_URL, { tool: "replace", input: { old_text: "Hola mundo único", new_text: "x" } }),
-    );
-    expect(response.status).toBe(422);
-    const body = await response.json();
-    expect(body.error.code).toBe("tool_not_allowed");
-    expect(body.error.message.startsWith("tool_not_allowed:")).toBe(false);
-    expect(await readFile(join(vault.dir, "a.md"), "utf8")).toBe(before);
-    expect(await git("rev-parse", "HEAD")).toBe(head);
-  });
-
   it("X2: comment da 200 con sha y el autor del commit es el del header", async () => {
     await seed();
     const response = await comment("Hola mundo único");
@@ -114,9 +99,8 @@ describe("API del agente", () => {
     expect((await response.json()).error.code).toBe("invalid_path");
   });
 
-  it("X3: replace en modo escribir edita la nota", async () => {
+  it("X3: replace edita cualquier nota", async () => {
     await seed();
-    await putSettings(request("PUT", `/api/note/settings?path=${notePath("a.md")}`, { mode: "write" }));
     const response = await postOp(
       agentRequest("POST", OP_URL, { tool: "replace", input: { old_text: "Hola mundo único", new_text: "Adiós" } }),
     );
@@ -130,7 +114,7 @@ describe("API del agente", () => {
     await comment("mundo");
     const url = `/api/agent/note?path=${notePath("a.md")}`;
     const first = await (await getAgentNote(agentRequest("GET", url))).json();
-    expect(first.mode).toBe("comment");
+    expect(first).not.toHaveProperty("mode");
     expect(first.comments).toHaveLength(2);
     expect(first.comments[0]).toMatchObject({ kind: "question", quote: "Hola", status: "open" });
     expect(first.comments[0].thread[0]).toEqual({ author: "claude-externo", body: "¿Seguro?" });
@@ -155,10 +139,11 @@ describe("API del agente", () => {
     expect((await invalid.json()).error.code).toBe("invalid_path");
   });
 
-  it("GET notes incluye el modo", async () => {
+  it("GET notes ya no incluye el modo", async () => {
     await seed();
     const body = await (await listAgentNotes(agentRequest("GET", "/api/agent/notes"))).json();
-    expect(body.notes).toEqual([expect.objectContaining({ path: "a.md", mode: "comment" })]);
+    expect(body.notes).toEqual([expect.objectContaining({ path: "a.md" })]);
+    expect(body.notes[0]).not.toHaveProperty("mode");
   });
 
   it("search: q vacío da hits vacíos y q con texto encuentra sin acentos ni mayúsculas", async () => {

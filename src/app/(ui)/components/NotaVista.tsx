@@ -142,7 +142,7 @@ export function NotaVista({
         alAvisar({ texto: "No pude actualizar la nota después del turno. Recarga la página.", tipo: "error" });
       }
       setVistaEnVivo(null);
-      if (accion === "chat") {
+      if (accion === "ask") {
         setMensajesChat((actuales) => [...actuales, { rol: "ia", texto, pasos, segundos, ...(error ? { error } : {}) }]);
       } else if (error) {
         alAvisar({ texto: error, tipo: "error" });
@@ -157,7 +157,7 @@ export function NotaVista({
 
   const turno = useTurno({ antes: guardarAhora, alEvento, alTerminar });
   const soloLectura =
-    turno.estado.activo && (modoNota === "write" || turno.estado.accion === "apply" || turno.estado.accion === "chat");
+    turno.estado.activo && (modoNota === "write" || turno.estado.accion === "apply" || turno.estado.accion === "ask");
   const textoActual = useRef("");
   textoActual.current = carga.fase === "lista" ? carga.texto : "";
   const proactivaActiva = useProactividadActiva();
@@ -181,7 +181,7 @@ export function NotaVista({
 
   function revisar() {
     alAbrirPanel();
-    void turno.lanzar("/api/turn", { action: "review", path }, "review");
+    void turno.lanzar("/api/turn", { action: "think", path }, "think");
   }
 
   function lanzarSeleccion(accion: AccionSeleccion, seleccion: { texto: string; from: number; to: number }) {
@@ -211,7 +211,7 @@ export function NotaVista({
 
   function chatear(mensaje: string) {
     setMensajesChat((actuales) => [...actuales, { rol: "persona", texto: mensaje }]);
-    void turno.lanzar("/api/turn", { action: "chat", path, message: mensaje }, "chat");
+    void turno.lanzar("/api/turn", { action: "ask", path, message: mensaje }, "ask");
   }
 
   function elegirDesdePanel(id: string | null) {
@@ -371,7 +371,7 @@ export function NotaVista({
               variante="principal"
               icono={<Sparkles size={15} strokeWidth={1.75} aria-hidden="true" />}
               disabled={carga.fase !== "lista" || turno.estado.activo}
-              cargando={turno.estado.activo && turno.estado.accion === "review"}
+              cargando={turno.estado.activo && turno.estado.accion === "think"}
               onClick={revisar}
             >
               Revisar la nota

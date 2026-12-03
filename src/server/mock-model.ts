@@ -38,25 +38,15 @@ async function scriptFor(repo: NotesRepo, input: TurnInput): Promise<Call[]> {
   const { content } = await repo.readNote(input.path);
   const quote = firstSentence(content);
   switch (input.action) {
-    case "review":
-    case "explain":
-    case "challenge":
-    case "deepen":
-    case "ask": {
-      const kind = { review: "question", explain: "explanation", challenge: "challenge", deepen: "question", ask: "question" }[
-        input.action
-      ];
-      return [{ tool: "comment", input: { quote, kind, body: "Comentario de prueba del modelo simulado." } }];
-    }
+    case "ask":
+      return input.selection === undefined
+        ? [{ tool: "insert_after", input: { anchor_text: quote, new_text: " (revisado por el modelo simulado)" } }]
+        : [{ tool: "comment", input: { quote, kind: "question", body: "Comentario de prueba del modelo simulado." } }];
     case "think":
       return [
         { tool: "comment", input: { quote, kind: "explanation", body: "Comentario de prueba del modelo simulado." } },
         { tool: "draw", input: { quote, title: "Boceto de prueba", svg: SVG } },
       ];
-    case "draw":
-      return [{ tool: "draw", input: { quote, title: "Boceto de prueba", svg: SVG } }];
-    case "chat":
-      return [{ tool: "insert_after", input: { anchor_text: quote, new_text: " (revisado por el modelo simulado)" } }];
     case "reply":
       return [{ tool: "reply_comment", input: { commentId: input.commentId, body: "Respuesta de prueba del modelo simulado." } }];
     case "apply": {

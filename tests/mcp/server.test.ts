@@ -40,8 +40,8 @@ function text(result: Awaited<ReturnType<Client["callTool"]>>): string {
 
 const NOTES = {
   notes: [
-    { path: "ideas/viaje.md", updatedAt: "2026-12-01T00:00:00.000Z", mode: "write" },
-    { path: "diario/hoy.md", updatedAt: "2026-12-02T00:00:00.000Z", mode: "comment" },
+    { path: "ideas/viaje.md", updatedAt: "2026-12-01T00:00:00.000Z" },
+    { path: "diario/hoy.md", updatedAt: "2026-12-02T00:00:00.000Z" },
   ],
 };
 
@@ -93,11 +93,10 @@ describe("servidor MCP (X7)", () => {
     }
   });
 
-  it("leer_nota devuelve texto, modo y comentarios", async () => {
+  it("leer_nota devuelve texto y comentarios", async () => {
     const body = {
       path: "a.md",
       content: "hola mundo",
-      mode: "write",
       comments: [
         {
           id: "c_1",
@@ -258,9 +257,9 @@ describe("servidor MCP (X7)", () => {
       expect(body).toBeUndefined();
     });
 
-    it("tool_not_allowed en modo comentar llega como isError", async () => {
+    it("tool_not_allowed llega como isError", async () => {
       const { fakeFetch } = recorder(() =>
-        json(422, { error: { code: "tool_not_allowed", message: "La nota está en modo comentar." } }),
+        json(422, { error: { code: "tool_not_allowed", message: "No permitido." } }),
       );
       const client = await connect(fakeFetch);
       const res = await client.callTool({

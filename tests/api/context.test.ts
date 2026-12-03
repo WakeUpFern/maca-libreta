@@ -39,7 +39,7 @@ describe("contexto del servidor", () => {
   it("MACA_TEST_MODEL=mock responde turnos sin red con el modelo ai/test", async () => {
     vi.stubEnv("MACA_TEST_MODEL", "mock");
     await createNote(request("POST", "/api/notes", { path: "a.md", content: "Primera frase. Segunda frase.\n" }));
-    const events = await readEvents(await postTurn(request("POST", "/api/turn", { action: "review", path: "a.md" })));
+    const events = await readEvents(await postTurn(request("POST", "/api/turn", { action: "think", path: "a.md" })));
     expect(events[0]).toMatchObject({ type: "turn.start", model: { provider: "ai", model: "test" } });
     expect(events.at(-1)).toMatchObject({ type: "turn.end", status: "ok" });
   });

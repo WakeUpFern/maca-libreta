@@ -2,7 +2,7 @@
 
 import { Square } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { AiMode } from "../../../core/schemas";
+import type { AiMode } from "../modo";
 import { clasificar, type ComentarioVista } from "../comentarios";
 import type { DecisionLista } from "../proactividad";
 import type { EstadoTurno } from "../useTurno";

@@ -24,9 +24,8 @@ async function git(...args: string[]): Promise<string> {
   return (await run("git", args, { cwd: vault.dir })).stdout;
 }
 
-async function seed(mode: "comment" | "write" = "comment"): Promise<void> {
+async function seed(): Promise<void> {
   await createNote(request("POST", "/api/notes", { path: NOTE, content: TEXT }));
-  if (mode === "write") await putSettings(request("PUT", `/api/note/settings?path=${notePath(NOTE)}`, { mode }));
 }
 
 const types = (events: TurnEvent[]) => events.map((event) => event.type);
@@ -45,7 +44,7 @@ describe("POST /api/turn con modelo guionizado", () => {
 
   it("modo comentar: stream SSE válido de turn.start a turn.end con commit, y el .md no cambia", async () => {
     await seed();
-    const response = await postTurn(request("POST", "/api/turn", { action: "review", path: NOTE }));
+    const response = await postTurn(request("POST", "/api/turn", { action: "think", path: NOTE }));
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toContain("text/event-stream");
     const events = await readEvents(response);
@@ -58,16 +57,14 @@ describe("POST /api/turn con modelo guionizado", () => {
     expect((await git("log", "-1", "--format=%ae")).trim()).toBe("ai@local");
   });
 
-  it("chat en modo comentar responde 409 mode_mismatch antes de abrir el stream", async () => {
+  it.each(["review", "explain", "challenge", "deepen", "draw", "chat"])("la acción borrada %s responde 400", async (action) => {
     await seed();
-    const response = await postTurn(request("POST", "/api/turn", { action: "chat", path: NOTE, message: "hola" }));
-    expect(response.status).toBe(409);
-    expect(response.headers.get("content-type")).toContain("application/json");
-    expect(((await response.json()) as { error: { code: string } }).error.code).toBe("mode_mismatch");
+    const response = await postTurn(request("POST", "/api/turn", { action, path: NOTE, message: "hola" }));
+    expect(response.status).toBe(400);
   });
 
   it("nota inexistente es 404 y una petición inválida es 400", async () => {
-    expect((await postTurn(request("POST", "/api/turn", { action: "review", path: "no.md" }))).status).toBe(404);
+    expect((await postTurn(request("POST", "/api/turn", { action: "think", path: "no.md" }))).status).toBe(404);
     expect((await postTurn(request("POST", "/api/turn", { action: "volar", path: NOTE }))).status).toBe(400);
   });
 });
@@ -81,9 +78,9 @@ describe("turnos simultáneos", () => {
     vault = await openVault({ makeEngine: () => engineOf(scripted([[]], () => gate)) });
     await seed();
 
-    const first = await postTurn(request("POST", "/api/turn", { action: "review", path: NOTE }));
+    const first = await postTurn(request("POST", "/api/turn", { action: "think", path: NOTE }));
     expect(first.status).toBe(200);
-    const second = await postTurn(request("POST", "/api/turn", { action: "review", path: NOTE }));
+    const second = await postTurn(request("POST", "/api/turn", { action: "think", path: NOTE }));
     expect(second.status).toBe(409);
     expect(((await second.json()) as { error: { code: string } }).error.code).toBe("turn_in_progress");
 
@@ -106,7 +103,7 @@ describe("modo de prueba MACA_TEST_MODEL=mock", () => {
 
   it("comenta la primera oración y dibuja un SVG pequeño", async () => {
     await seed();
-    const review = await readEvents(await postTurn(request("POST", "/api/turn", { action: "review", path: NOTE })));
+    const review = await readEvents(await postTurn(request("POST", "/api/turn", { action: "think", path: NOTE })));
     const created = review.find((event) => event.type === "comment.created");
     expect(created?.type === "comment.created" && created.comment.anchor.exact).toBe("El gato negro duerme aquí.");
     expect(review[0]).toMatchObject({ type: "turn.start", model: MOCK_MODEL_REF });
@@ -114,7 +111,7 @@ describe("modo de prueba MACA_TEST_MODEL=mock", () => {
     const draw = await readEvents(
       await postTurn(
         request("POST", "/api/turn", {
-          action: "draw",
+          action: "think",
           path: NOTE,
           selection: { text: "La casa es grande.", range: { from: 0, to: 1 } },
         }),
@@ -124,10 +121,10 @@ describe("modo de prueba MACA_TEST_MODEL=mock", () => {
     expect(draw.at(-1)).toMatchObject({ type: "turn.end", status: "ok" });
   });
 
-  it("chat en modo escribir edita la nota con un commit de IA", async () => {
-    await seed("write");
+  it("ask sin selección edita la nota con un commit de IA", async () => {
+    await seed();
     const events = await readEvents(
-      await postTurn(request("POST", "/api/turn", { action: "chat", path: NOTE, message: "mejora" })),
+      await postTurn(request("POST", "/api/turn", { action: "ask", path: NOTE, message: "mejora" })),
     );
     expect(events.at(-1)).toMatchObject({ type: "turn.end", status: "ok" });
     expect(await readFile(join(vault.dir, NOTE), "utf8")).toContain("El gato negro duerme aquí. (revisado");

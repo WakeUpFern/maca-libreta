@@ -71,7 +71,7 @@ export function createMcpServer(client: MacaClient): McpServer {
     "listar_notas",
     {
       description:
-        "Lista las notas de la libreta de Maca con su ruta, fecha de actualización y modo (write o comment).",
+        "Lista las notas de la libreta de Maca con su ruta y fecha de actualización.",
       inputSchema: {
         carpeta: z.string().optional().describe("Prefijo de ruta para filtrar, p. ej. `ideas/`."),
       },
@@ -87,7 +87,7 @@ export function createMcpServer(client: MacaClient): McpServer {
     "leer_nota",
     {
       description:
-        "Lee una nota: su texto, su modo (write o comment) y sus comentarios abiertos con sus hilos.",
+        "Lee una nota: su texto y sus comentarios abiertos con sus hilos.",
       inputSchema: { ruta },
     },
     ({ ruta }) => run(() => client.readNote(ruta)),
@@ -116,7 +116,7 @@ export function createMcpServer(client: MacaClient): McpServer {
     "comentar",
     {
       description:
-        "Deja un comentario anclado a una cita de la nota. No modifica el texto de la nota, así que funciona en cualquier modo.",
+        "Deja un comentario anclado a una cita de la nota. No modifica el texto de la nota.",
       inputSchema: {
         ruta,
         cita,
@@ -160,7 +160,7 @@ export function createMcpServer(client: MacaClient): McpServer {
     "editar",
     {
       description:
-        "Edita el texto de una nota. Solo funciona en notas en modo escribir; en modo comentar responde tool_not_allowed y no cambia nada. Cada edición es un commit propio que se puede revertir.",
+        "Edita el texto de una nota. Cada edición es un commit propio que se puede revertir.",
       inputSchema: {
         ruta,
         operacion: z

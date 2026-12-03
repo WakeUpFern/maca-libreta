@@ -58,19 +58,17 @@ afterEach(async () => {
 });
 
 describe("applyExternal", () => {
-  it("X1 (invariante): replace en modo comentar -> tool_not_allowed, el .md idéntico y HEAD sin cambios", async () => {
+  it("X1: replace funciona en cualquier nota, también con un settings.json viejo en modo comment", async () => {
     await setMode("comment");
-    await expectNothingWritten(async () => {
-      const result = await apply({ tool: "replace", input: { old_text: "gato negro", new_text: "gato blanco" } });
-      expect(result).toMatchObject({ ok: false, code: "tool_not_allowed" });
-    });
+    const result = await apply({ tool: "replace", input: { old_text: "gato negro", new_text: "gato blanco" } });
+    expect(result.ok).toBe(true);
+    expect(await onDisk(NOTE)).toBe(TEXT.replace("gato negro", "gato blanco"));
   });
 
-  it("X1: sin settings.json la nota está en modo comentar y tampoco se edita", async () => {
-    await expectNothingWritten(async () => {
-      const result = await apply({ tool: "delete", input: { old_text: "La casa es grande.\n" } });
-      expect(result).toMatchObject({ ok: false, code: "tool_not_allowed" });
-    });
+  it("X1: delete funciona sin settings.json", async () => {
+    const result = await apply({ tool: "delete", input: { old_text: "La casa es grande.\n" } });
+    expect(result.ok).toBe(true);
+    expect(await onDisk(NOTE)).toBe(TEXT.replace("La casa es grande.\n", ""));
   });
 
   it("X2: comment con cita válida -> un commit del agente que solo toca comments.json", async () => {
@@ -93,8 +91,7 @@ describe("applyExternal", () => {
     expect(comments[0]?.thread.map(({ author, body }) => ({ author, body }))).toEqual([{ author: AGENT, body: "¿Por qué negro?" }]);
   });
 
-  it("X3: replace en modo escribir -> un commit con el cambio; revertirlo deja el texto original", async () => {
-    await setMode("write");
+  it("X3: replace -> un commit con el cambio; revertirlo deja el texto original", async () => {
     const result = await apply({ tool: "replace", input: { old_text: "gato negro", new_text: "gato blanco" } });
     if (!result.ok) throw new Error(`falló: ${result.code}`);
 
@@ -121,7 +118,6 @@ describe("applyExternal", () => {
   });
 
   it("X4: con un turno que retiene el mutex, espera y se aplica después de su commit", async () => {
-    await setMode("write");
     let release!: () => void;
     const gate = new Promise<void>((resolve) => (release = resolve));
     let turnSha = "";
@@ -151,7 +147,6 @@ describe("applyExternal", () => {
   });
 
   it("quote_not_found no escribe nada", async () => {
-    await setMode("write");
     await expectNothingWritten(async () => {
       const result = await apply({ tool: "replace", input: { old_text: "no está", new_text: "x" } });
       expect(result).toMatchObject({ ok: false, code: "quote_not_found" });

@@ -62,10 +62,6 @@ async function head(): Promise<string> {
   return (await git("rev-parse", "HEAD")).trim();
 }
 
-async function setMode(path: string, mode: "comment" | "write"): Promise<void> {
-  await repo.commitFiles([{ path: `${path}.meta/settings.json`, content: JSON.stringify({ version: 1, mode }) }], USER, "docs: settings");
-}
-
 function setup(scripts: Script[] = [], options: { provider?: Record<string, unknown>; now?: () => number } = {}) {
   const fake = fakeQuery(scripts);
   const engine = claudeCodeEngine(claudeProvider(options.provider), MODEL_REF.model, {
@@ -78,7 +74,7 @@ function setup(scripts: Script[] = [], options: { provider?: Record<string, unkn
 
 async function turn(
   engine: ReturnType<typeof setup>["engine"],
-  input: TurnInput = { action: "review", path: NOTE },
+  input: TurnInput = { action: "think", path: NOTE },
   extra: { signal?: AbortSignal; onEvent?: (event: TurnEvent) => void } = {},
 ) {
   const events: TurnEvent[] = [];
@@ -164,17 +160,16 @@ describe("E3: una sesión por nota", () => {
     expect(sessions).toHaveLength(1);
     expect(sessions[0]?.prompts).toHaveLength(2);
 
-    await turn(engine, { action: "review", path: OTHER });
+    await turn(engine, { action: "think", path: OTHER });
     expect(sessions).toHaveLength(2);
     expect(sessions[0]?.closed).toBe(false);
   });
 
-  it("cambiar el modo de la nota cierra la sesión y abre una nueva con el nuevo system", async () => {
+  it("pasar de un turno think a uno ask (otro system) cierra la sesión y abre una nueva con el nuevo system", async () => {
     const { engine, sessions } = setup();
 
     await turn(engine);
-    await setMode(NOTE, "write");
-    await turn(engine);
+    await turn(engine, { action: "ask", path: NOTE, message: "hola" });
 
     expect(sessions).toHaveLength(2);
     expect(sessions[0]?.closed).toBe(true);
@@ -280,7 +275,7 @@ describe("E5: abortar", () => {
     const events: TurnEvent[] = [];
     const result = await runTurn({
       repo,
-      input: { action: "review", path: NOTE },
+      input: { action: "think", path: NOTE },
       engine,
       modelRef: MODEL_REF,
       config: { ...CONFIG, maxAgentSteps: 2 },

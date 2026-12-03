@@ -6,7 +6,7 @@ import { checkLayout } from "../../../src/core/svg-layout";
 import { sanitizeSvg } from "../../../src/core/svg-sanitize";
 
 describe("guía de dibujo", () => {
-  it("comentar y escribir la incluyen; apply no", () => {
+  it("comment y write la incluyen; apply no", () => {
     expect(systemPrompt("comment", "")).toContain(DRAWING_GUIDE);
     expect(systemPrompt("write", "")).toContain(DRAWING_GUIDE);
     expect(systemPrompt("apply", "")).not.toContain(DRAWING_GUIDE);
@@ -23,22 +23,20 @@ describe("guía de dibujo", () => {
       expect(checkLayout(clean.svg)).toEqual([]);
     },
   );
-
-  it("la acción draw pide pensar antes de dibujar", () => {
-    const message = actionMessage(
-      { action: "draw", path: "n.md", selection: { text: "fin", range: { from: 0, to: 3 } } },
-      { content: "fin", comments: [] },
-    );
-    expect(message).toContain("Primero piensa qué partes y relaciones explican el pasaje");
-  });
 });
 
 describe("systemPrompt", () => {
-  it("comentar usa el bloque COMENTAR; apply y escribir el de ESCRIBIR", () => {
-    expect(systemPrompt("comment", "")).toContain("Modo: COMENTAR.");
-    expect(systemPrompt("comment", "")).not.toContain("Modo: ESCRIBIR.");
-    expect(systemPrompt("write", "")).toContain("Modo: ESCRIBIR.");
-    expect(systemPrompt("apply", "")).toContain("Modo: ESCRIBIR.");
+  it("solo el modo comment avisa que no se puede cambiar el texto", () => {
+    const aviso = "En este turno no puedes cambiar el texto.";
+    expect(systemPrompt("comment", "")).toContain(aviso);
+    expect(systemPrompt("write", "")).not.toContain(aviso);
+    expect(systemPrompt("apply", "")).not.toContain(aviso);
+  });
+
+  it("la regla de cuándo editar está en la base de todos los modos", () => {
+    for (const mode of ["comment", "write", "apply"] as const) {
+      expect(systemPrompt(mode, "")).toContain("Cambia el texto de la nota solo cuando la persona lo pide de forma explícita");
+    }
   });
 
   it("agrega las instrucciones de la nota solo si no están vacías", () => {
@@ -46,9 +44,9 @@ describe("systemPrompt", () => {
     expect(systemPrompt("comment", "Tutéame.")).toContain("<instrucciones>\nTutéame.\n</instrucciones>");
   });
 
-  it("el contexto heredado lleva su encabezado, va antes del modo y las instrucciones, y sin él el prompt no cambia", () => {
+  it("el contexto heredado lleva su encabezado, va antes del aviso de modo y las instrucciones, y sin él el prompt no cambia", () => {
     const prompt = systemPrompt("comment", "Tutéame.", '<contexto origen="AGENTS.md">\nX\n</contexto>');
-    const order = ["Contexto de la persona y de esta carpeta", '<contexto origen="AGENTS.md">', "Modo: COMENTAR.", "<instrucciones>"].map((n) => prompt.indexOf(n));
+    const order = ["Contexto de la persona y de esta carpeta", '<contexto origen="AGENTS.md">', "En este turno no puedes cambiar el texto.", "<instrucciones>"].map((n) => prompt.indexOf(n));
     expect(order.every((p) => p > -1)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     expect(systemPrompt("write", "", "")).toBe(systemPrompt("write", ""));
@@ -89,17 +87,17 @@ describe("actionMessage", () => {
 
   it("una selección que aparece una vez va sola", () => {
     const message = actionMessage(
-      { action: "explain", path: "n.md", selection: { text: "fin", range: { from: content.length - 3, to: content.length } } },
+      { action: "think", path: "n.md", selection: { text: "fin", range: { from: content.length - 3, to: content.length } } },
       { content, comments: [] },
     );
-    expect(message).toMatch(/^La persona quiere entender este pasaje\. .+\n\n<seleccion>\nfin\n<\/seleccion>$/);
+    expect(message).toMatch(/^La persona marcó este pasaje [\s\S]+\n\n<seleccion>\nfin\n<\/seleccion>$/);
   });
 
   it("una selección repetida lleva el contexto de la ocurrencia elegida", () => {
     const long = `${content}${"x".repeat(300)}`;
     const from = long.lastIndexOf("dos tres");
     const message = actionMessage(
-      { action: "challenge", path: "n.md", selection: { text: "dos tres", range: { from, to: from + 8 } } },
+      { action: "think", path: "n.md", selection: { text: "dos tres", range: { from, to: from + 8 } } },
       { content: long, comments: [] },
     );
     expect(message).toContain("<contexto>");
@@ -107,7 +105,7 @@ describe("actionMessage", () => {
   });
 });
 
-describe("instantáneas de los prompts (congeladas antes de mover los textos al ticket 027)", () => {
+describe("instantáneas de los prompts", () => {
   const modes = ["comment", "write", "apply"] as const;
   it.each(modes.flatMap((mode) => [[mode, ""], [mode, "Tutéame."]] as const))(
     "systemPrompt(%s, instrucciones=%j)",
@@ -129,20 +127,15 @@ describe("instantáneas de los prompts (congeladas antes de mover los textos al 
     createdAt: "2026-01-01T00:00:00.000Z",
   };
   const inputs: TurnInput[] = [
-    { action: "review", path: "n.md" },
-    { action: "explain", path: "n.md", selection },
-    { action: "challenge", path: "n.md", selection },
-    { action: "deepen", path: "n.md", selection },
-    { action: "draw", path: "n.md", selection },
-    { action: "ask", path: "n.md", question: "¿Y si no?", selection },
-    { action: "chat", path: "n.md", message: "Hola" },
-    { action: "think", path: "n.md", selection },
     { action: "think", path: "n.md" },
+    { action: "think", path: "n.md", selection },
     { action: "think", path: "n.md", selection, hint: "cuestionar" },
+    { action: "ask", path: "n.md", message: "¿Y si no?", selection },
+    { action: "ask", path: "n.md", message: "Hola" },
     { action: "reply", path: "n.md", commentId: comment.id },
     { action: "apply", path: "n.md", commentId: comment.id },
   ];
-  it.each(inputs.map((input) => [input.action, input] as const))("actionMessage(%s)", (_action, input) => {
+  it.each(inputs.map((input, index) => [`${input.action} ${index}`, input] as const))("actionMessage(%s)", (_name, input) => {
     expect(actionMessage(input, { content, comments: [comment] })).toMatchSnapshot();
   });
 });

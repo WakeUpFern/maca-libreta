@@ -9,7 +9,6 @@ export const dynamic = "force-dynamic";
 
 const SettingsPatch = z
   .object({
-    mode: NoteSettings.shape.mode,
     instructions: NoteSettings.shape.instructions,
     model: ModelRef.nullable(),
   })

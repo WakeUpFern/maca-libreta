@@ -19,7 +19,7 @@ let vault: Vault;
 
 async function aiCommit(): Promise<string> {
   const events = await readEvents(
-    await postTurn(request("POST", "/api/turn", { action: "chat", path: NOTE, message: "mejora" })),
+    await postTurn(request("POST", "/api/turn", { action: "ask", path: NOTE, message: "mejora" })),
   );
   const commit = events.find((event) => event.type === "commit");
   if (commit?.type !== "commit") throw new Error("el turno no commiteó");
@@ -30,7 +30,6 @@ beforeEach(async () => {
   vault = await openVault();
   Object.assign(vault.context, { makeEngine: createMockEngine(vault.repo), forcedModel: MOCK_MODEL_REF });
   await createNote(request("POST", "/api/notes", { path: NOTE, content: TEXT }));
-  await putSettings(request("PUT", `/api/note/settings?${q}`, { mode: "write" }));
 });
 afterEach(() => vault.cleanup());
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AiMode } from "../../core/schemas";
+import type { AiMode } from "./modo";
 import { ApiError, getNote, saveNote, saveNoteOnLeave, type NoteDoc } from "./api";
 import type { ComentarioVista } from "./comentarios";
 import { type DibujoVista, dibujoDesdeServidor } from "./dibujos";
@@ -26,7 +26,7 @@ export function useNota({ path, alRecargarPorConflicto }: Opciones) {
   const [mensajeError, setMensajeError] = useState<string | null>(null);
   const [comentarios, setComentarios] = useState<ComentarioVista[]>([]);
   const [dibujos, setDibujos] = useState<DibujoVista[]>([]);
-  const [modo, setModo] = useState<AiMode>("comment");
+  const [modo] = useState<AiMode>("write");
 
   const version = useRef(0);
   const hash = useRef("");
@@ -45,14 +45,12 @@ export function useNota({ path, alRecargarPorConflicto }: Opciones) {
     setCarga({ fase: "lista", inicial: nota.content, texto: nota.content, version: ++version.current });
     setComentarios(nota.comments);
     setDibujos(nota.drawings.map(dibujoDesdeServidor));
-    setModo(nota.settings.mode);
     setGuardado("guardado");
     setMensajeError(null);
   }, [path]);
 
   const sincronizar = useCallback(
     (nota: NoteDoc) => {
-      setModo(nota.settings.mode);
       if (nota.content === ultimo.current) {
         setComentarios(nota.comments);
         setDibujos(nota.drawings.map(dibujoDesdeServidor));
@@ -74,7 +72,6 @@ export function useNota({ path, alRecargarPorConflicto }: Opciones) {
       setCarga({ fase: "lista", inicial: nota.content, texto: nota.content, version: ++version.current });
       setComentarios(nota.comments);
       setDibujos(nota.drawings.map(dibujoDesdeServidor));
-      setModo(nota.settings.mode);
       return;
     }
     sincronizar(nota);

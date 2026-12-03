@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useId, useState } from "react";
-import type { AiMode, ModelRef, NoteSettings } from "../../../core/schemas";
+import type { ModelRef, NoteSettings } from "../../../core/schemas";
+import type { AiMode } from "../modo";
 import { ApiError, getNote, saveNoteSettings, type NoteSettingsPatch } from "../api";
 import { proveedorElegible } from "../claude-code";
 import { cargarCatalogo, mismoModelo, type Catalogo } from "../modelos";
@@ -43,7 +44,6 @@ export function AjustesNota({ path, titulo, alCerrar, alGuardado, alAvisar }: Aj
       .then(([nota, catalogo]) => {
         if (!vigente) return;
         const { settings } = nota;
-        setModo(settings.mode);
         setInstrucciones(settings.instructions);
         setProveedor(settings.model?.provider ?? "");
         setModelo(settings.model?.model ?? "");
@@ -79,7 +79,6 @@ export function AjustesNota({ path, titulo, alCerrar, alGuardado, alAvisar }: Aj
     }
 
     const patch: NoteSettingsPatch = {};
-    if (modo !== base.mode) patch.mode = modo;
     if (instrucciones !== base.instructions) patch.instructions = instrucciones;
     if (!mismoModelo(eleccion, base.model)) patch.model = eleccion;
     if (Object.keys(patch).length === 0) {

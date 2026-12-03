@@ -30,7 +30,7 @@ const ProviderList = z.object({
 });
 
 export type ProviderEntry = z.infer<typeof ProviderList>["providers"][number];
-export type NoteSettingsPatch = { mode?: NoteSettings["mode"]; instructions?: string; model?: ModelRef | null };
+export type NoteSettingsPatch = { instructions?: string; model?: ModelRef | null };
 
 export type NoteEntry = z.infer<typeof NoteList>["notes"][number];
 export type NoteDoc = z.infer<typeof NoteDoc>;

@@ -169,12 +169,8 @@ export const GenerationParams = z
 export type GenerationParams = z.infer<typeof GenerationParams>;
 
 // ---- Settings por nota ----
-export const AiMode = z.enum(["comment", "write"]);
-export type AiMode = z.infer<typeof AiMode>;
-
 export const NoteSettings = z.object({
   version: z.literal(1),
-  mode: AiMode.default("comment"),
   instructions: z.string().max(4000).default(""),
   model: ModelRef.optional(),
 });
@@ -283,20 +279,8 @@ export const ThinkHint = z.enum(["explicar", "cuestionar", "dibujar", "sugerir"]
 export type ThinkHint = z.infer<typeof ThinkHint>;
 
 export const TurnRequest = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("review"), path: NotePath }),
-  z.object({
-    action: z.enum(["explain", "challenge", "deepen", "draw"]),
-    path: NotePath,
-    selection: Selection,
-  }),
-  z.object({
-    action: z.literal("ask"),
-    path: NotePath,
-    selection: Selection,
-    question: z.string().min(1).max(4000),
-  }),
-  z.object({ action: z.literal("chat"), path: NotePath, message: z.string().min(1).max(20_000) }),
   z.object({ action: z.literal("think"), path: NotePath, selection: Selection.optional(), hint: ThinkHint.optional() }),
+  z.object({ action: z.literal("ask"), path: NotePath, message: z.string().min(1).max(20_000), selection: Selection.optional() }),
 ]);
 export type TurnRequest = z.infer<typeof TurnRequest>;
 

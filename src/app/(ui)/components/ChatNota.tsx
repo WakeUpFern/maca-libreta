@@ -21,7 +21,7 @@ type ChatNotaProps = {
 
 export function ChatNota({ mensajes, turno, alEnviar, alDetener }: ChatNotaProps) {
   const [borrador, setBorrador] = useState("");
-  const escribiendoChat = turno.activo && turno.accion === "chat";
+  const escribiendoChat = turno.activo && turno.accion === "ask";
 
   function enviar() {
     const texto = borrador.trim();

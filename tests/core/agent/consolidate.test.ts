@@ -19,7 +19,7 @@ const NOTE = "ideas/n.md";
 const MEMORY = "ideas/.maca/memoria.md";
 const PERSONA = ".notes-app/persona.md";
 const TEXT = "# Gatos\n\nEl gato negro duerme aquí.\n";
-const DIGEST: TurnDigest = { notePath: NOTE, action: "explain", userText: "El gato negro", aiOutputs: ["Explicación del gato."] };
+const DIGEST: TurnDigest = { notePath: NOTE, action: "think", userText: "El gato negro", aiOutputs: ["Explicación del gato."] };
 
 type StreamPart = Awaited<ReturnType<MockLanguageModelV4["doStream"]>>["stream"] extends ReadableStream<infer P> ? P : never;
 type Ops = { memory: unknown[]; persona: unknown[] };
@@ -97,7 +97,7 @@ async function turn(m: MockLanguageModelV4, cfg: AppConfig) {
   const events: TurnEvent[] = [];
   const result = await runTurn({
     repo,
-    input: { action: "explain", path: NOTE, selection: { text: "El gato negro", range: { from: 9, to: 22 } } },
+    input: { action: "think", path: NOTE, selection: { text: "El gato negro", range: { from: 9, to: 22 } } },
     engine: engineOf(m),
     modelRef: MODEL_REF,
     config: cfg,

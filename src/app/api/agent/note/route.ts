@@ -15,7 +15,6 @@ export const GET = route(async (request) => {
   return json({
     path: view.path,
     content: view.content,
-    mode: view.settings.mode,
     comments: view.comments
       .filter((comment) => comment.status === "open" || comment.status === "orphaned")
       .map((comment) => ({

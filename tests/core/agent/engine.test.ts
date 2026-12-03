@@ -65,7 +65,7 @@ async function turn(engine: Engine, memory = false) {
   const events: TurnEvent[] = [];
   const result = await runTurn({
     repo,
-    input: { action: "review", path: NOTE },
+    input: { action: "think", path: NOTE },
     engine,
     modelRef: MODEL_REF,
     config: config(memory),
@@ -165,7 +165,7 @@ describe("runTurn con un Engine", () => {
 
     const result = await runTurn({
       repo,
-      input: { action: "review", path: NOTE },
+      input: { action: "think", path: NOTE },
       engine: main.engine,
       memoryEngine: memory.engine,
       modelRef: MODEL_REF,

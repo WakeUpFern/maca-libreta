@@ -118,7 +118,7 @@ async function onDisk(rel: string): Promise<string> {
   return readFile(join(dir, rel), "utf8");
 }
 
-async function setMode(mode: "comment" | "write"): Promise<void> {
+async function writeLegacyMode(mode: "comment" | "write"): Promise<void> {
   await repo.commitFiles([{ path: `${META}/settings.json`, content: JSON.stringify({ version: 1, mode }) }], USER, "docs: settings");
 }
 
@@ -161,8 +161,8 @@ afterEach(async () => {
   await rm(engineTmp, { recursive: true, force: true });
 });
 
-describe("runTurn en modo comentar", () => {
-  it("AC2 (invariante, no se borra): review con 2 comentarios y un replace inexistente no toca el .md", async () => {
+describe("runTurn think (solo comenta)", () => {
+  it("AC2 (invariante, no se borra): think con 2 comentarios y un replace inexistente no toca el .md", async () => {
     const before = sha256(await onDisk(NOTE));
     const headBefore = await head();
     const model = scripted([
@@ -173,7 +173,7 @@ describe("runTurn en modo comentar", () => {
       [{ tool: "replace", input: { old_text: "El perro", new_text: "El lobo" } }],
     ]);
 
-    const { result, events } = await turn({ action: "review", path: NOTE }, model);
+    const { result, events } = await turn({ action: "think", path: NOTE }, model);
 
     const offered = (model.doStreamCalls[0]?.tools ?? []).map((t) => t.name).sort();
     expect(offered).toEqual(["comment", "draw", "read_note", "reply_comment"]);
@@ -197,11 +197,11 @@ describe("runTurn en modo comentar", () => {
     expect(events.at(-1)).toMatchObject({ type: "turn.end", status: "ok" });
   });
 
-  it.each(ENGINES)("AC2b (%s): herramientas de edición forzadas en modo comentar -> invariant_violation, sin commit", async (_engine, script) => {
+  it.each(ENGINES)("AC2b (%s): herramientas de edición forzadas en un turno think -> invariant_violation, sin commit", async (_engine, script) => {
     const headBefore = await head();
     const model = script([[{ tool: "replace", input: { old_text: "El perro", new_text: "El lobo" } }]]);
 
-    const { result, events } = await turn({ action: "review", path: NOTE }, model, {
+    const { result, events } = await turn({ action: "think", path: NOTE }, model, {
       toolHandlers: (_mode, state, emit) => toolHandlers("write", state, emit),
     });
 
@@ -212,7 +212,7 @@ describe("runTurn en modo comentar", () => {
     expect(await git("status", "--porcelain")).toBe("");
   });
 
-  it("E1 (claude-code): replace en modo comentar responde tool_not_allowed y el .md no cambia", async () => {
+  it("E1 (claude-code): replace en un turno think responde tool_not_allowed y el .md no cambia", async () => {
     const before = sha256(await onDisk(NOTE));
     const headBefore = await head();
     const replies: { isError: boolean; text: string }[] = [];
@@ -223,7 +223,7 @@ describe("runTurn en modo comentar", () => {
       ],
     ], replies);
 
-    const { result, events } = await turn({ action: "review", path: NOTE }, engine);
+    const { result, events } = await turn({ action: "think", path: NOTE }, engine);
 
     expect(replies.map((reply) => reply.isError)).toEqual([false, true]);
     expect(replies[1]?.text).toMatch(/^tool_not_allowed/);
@@ -237,21 +237,13 @@ describe("runTurn en modo comentar", () => {
     expect(await git("status", "--porcelain")).toBe("");
   });
 
-  it("chat en modo comentar -> mode_mismatch sin llamar al modelo", async () => {
-    const model = scripted([]);
-    const { result, events } = await turn({ action: "chat", path: NOTE, message: "hola" }, model);
-    expect(result.status).toBe("error");
-    expect(ofType(events, "error")[0]?.code).toBe("mode_mismatch");
-    expect(model.doStreamCalls).toHaveLength(0);
-  });
-
   it("AC8: draw guarda el svg y su entrada, con drawing.element en orden", async () => {
     const svg =
       '<svg viewBox="0 0 640 200"><path d="M0 0 L10 10" stroke="currentColor" fill="none"/><line x1="0" y1="0" x2="5" y2="5" stroke="currentColor"/><circle cx="3" cy="3" r="2" stroke="currentColor" fill="none"/><path d="M20 20 L30 30" stroke="currentColor" fill="none"/></svg>';
     const selection = { text: "La casa es grande.", range: { from: TEXT.indexOf("La casa"), to: TEXT.indexOf("La casa") + 18 } };
     const model = scripted([[{ tool: "draw", input: { quote: "La casa es grande.", title: "Casa", svg } }]]);
 
-    const { result, events } = await turn({ action: "draw", path: NOTE, selection }, model);
+    const { result, events } = await turn({ action: "ask", path: NOTE, message: "Dibuja esto", selection }, model);
 
     expect(result.status).toBe("ok");
     const drawingEvents = events.filter((e) => e.type.startsWith("drawing."));
@@ -284,7 +276,7 @@ describe("runTurn en modo comentar", () => {
     const model = scripted([[{ tool: "draw", input: { quote: "El perro come pan.", title: "Perro", svg } }]]);
 
     const { result, events } = await turn(
-      { action: "draw", path: NOTE, selection: { text: "El perro come pan.", range: { from: TEXT.indexOf("El perro"), to: TEXT.indexOf("El perro") + 18 } } },
+      { action: "ask", path: NOTE, message: "Dibuja esto", selection: { text: "El perro come pan.", range: { from: TEXT.indexOf("El perro"), to: TEXT.indexOf("El perro") + 18 } } },
       model,
     );
 
@@ -309,7 +301,7 @@ describe("runTurn en modo comentar", () => {
     it("el primer draw con problemas falla con layout_issues sin guardar nada; el corregido se guarda", async () => {
       const model = scripted([[drawCall(CROWDED)], [drawCall(CLEAN)]]);
 
-      const { result, events } = await turn({ action: "draw", path: NOTE, selection }, model);
+      const { result, events } = await turn({ action: "ask", path: NOTE, message: "Dibuja esto", selection }, model);
 
       const results = ofType(events, "tool.result");
       expect(results.map((r) => r.ok)).toEqual([false, true]);
@@ -332,7 +324,7 @@ describe("runTurn en modo comentar", () => {
     it("al tercer draw con problemas se acepta tal cual", async () => {
       const model = scripted([[drawCall(CROWDED)], [drawCall(CROWDED)], [drawCall(CROWDED)]]);
 
-      const { events } = await turn({ action: "draw", path: NOTE, selection }, model);
+      const { events } = await turn({ action: "ask", path: NOTE, message: "Dibuja esto", selection }, model);
 
       expect(ofType(events, "tool.result").map((r) => r.ok)).toEqual([false, false, true]);
       const { drawings } = DrawingsFile.parse(JSON.parse(await onDisk(`${META}/drawings.json`)));
@@ -348,7 +340,7 @@ describe("runTurn en modo comentar", () => {
       [{ tool: "comment", input: { quote: "La casa", kind: "question", body: "¿Cuál?" } }],
     ]);
 
-    const { result, events } = await turn({ action: "review", path: NOTE }, model, {
+    const { result, events } = await turn({ action: "think", path: NOTE }, model, {
       signal: controller.signal,
       onEvent: (event) => {
         if (event.type === "comment.created") controller.abort();
@@ -363,14 +355,37 @@ describe("runTurn en modo comentar", () => {
   });
 });
 
-describe("runTurn en modo escribir", () => {
-  beforeEach(() => setMode("write"));
+describe("runTurn ask (puede editar)", () => {
+  it("un settings.json viejo con mode comment se lee y ask puede editar", async () => {
+    await writeLegacyMode("comment");
+    const model = scripted([[{ tool: "replace", input: { old_text: "La casa es grande.", new_text: "La casa es enorme." } }]]);
 
-  it("AC5: chat con un replace -> 1 commit de IA que solo toca esa línea", async () => {
+    const { result } = await turn({ action: "ask", path: NOTE, message: "Cambia grande por enorme" }, model);
+
+    expect(result.status).toBe("ok");
+    expect(await onDisk(NOTE)).toBe(TEXT.replace("La casa es grande.", "La casa es enorme."));
+  });
+
+  it("ask sin selección edita la nota y comenta en el mismo turno", async () => {
+    const model = scripted([
+      [
+        { tool: "replace", input: { old_text: "La casa es grande.", new_text: "La casa es enorme." } },
+        { tool: "comment", input: { quote: "El gato negro", kind: "question", body: "¿Por qué negro?" } },
+      ],
+    ]);
+
+    const { result } = await turn({ action: "ask", path: NOTE, message: "Cambia grande por enorme" }, model);
+
+    expect(result.status).toBe("ok");
+    expect(await onDisk(NOTE)).toBe(TEXT.replace("La casa es grande.", "La casa es enorme."));
+    expect(CommentsFile.parse(JSON.parse(await onDisk(`${META}/comments.json`))).comments).toHaveLength(1);
+  });
+
+  it("AC5: ask con un replace -> 1 commit de IA que solo toca esa línea", async () => {
     const headBefore = await head();
     const model = scripted([[{ tool: "replace", input: { old_text: "La casa es grande.", new_text: "La casa es enorme." } }]]);
 
-    const { result, events } = await turn({ action: "chat", path: NOTE, message: "Cambia grande por enorme" }, model);
+    const { result, events } = await turn({ action: "ask", path: NOTE, message: "Cambia grande por enorme" }, model);
 
     expect(result.status).toBe("ok");
     expect(result.sha).toBe(await head());
@@ -379,7 +394,7 @@ describe("runTurn en modo escribir", () => {
     expect((await git("diff", "--numstat", "HEAD~1")).trim()).toBe(`1\t1\t${NOTE}`);
     expect(await onDisk(NOTE)).toBe(TEXT.replace("La casa es grande.", "La casa es enorme."));
     expect(await git("log", "-1", "--format=%B")).toBe(
-      `ai(edit): 1 edición\n\nAcción: chat\nNota: ${NOTE}\nModelo: mock/m\nPrompt: Cambia grande por enorme\n\n`,
+      `ai(edit): 1 edición\n\nAcción: ask\nNota: ${NOTE}\nModelo: mock/m\nPrompt: Cambia grande por enorme\n\n`,
     );
     expect(ofType(events, "note.preview").at(-1)?.content).toBe(await onDisk(NOTE));
     expect(ofType(events, "commit")).toEqual([expect.objectContaining({ sha: result.sha })]);
@@ -432,7 +447,7 @@ describe("runTurn en modo escribir", () => {
     const headBefore = await head();
     const model = scripted([[{ tool: "replace", input: { old_text: "El ", new_text: "Un " } }]]);
 
-    const { result, events } = await turn({ action: "chat", path: NOTE, message: "cambia" }, model);
+    const { result, events } = await turn({ action: "ask", path: NOTE, message: "cambia" }, model);
 
     const results = ofType(events, "tool.result");
     expect(results).toEqual([expect.objectContaining({ name: "replace", ok: false })]);
@@ -445,7 +460,7 @@ describe("runTurn en modo escribir", () => {
 });
 
 describe("runTurn apply", () => {
-  it("en una nota en modo comentar edita el .md y responde en el hilo", async () => {
+  it("edita el .md y responde en el hilo", async () => {
     const quote = "El perro come pan.";
     const from = TEXT.indexOf(quote);
     const commentId = newCommentId();
@@ -516,7 +531,7 @@ describe("runTurn con parámetros de generación y razonamiento", () => {
 
   it("el modelo recibe temperature, maxOutputTokens y providerOptions del modelo configurado", async () => {
     const model = scripted([[{ text: "hola" }]]);
-    await turn({ action: "review", path: NOTE }, model, { config: NIM_CONFIG, modelRef: NIM_REF });
+    await turn({ action: "think", path: NOTE }, model, { config: NIM_CONFIG, modelRef: NIM_REF });
 
     const call = model.doStreamCalls[0];
     expect(call?.temperature).toBe(0.4);
@@ -528,7 +543,7 @@ describe("runTurn con parámetros de generación y razonamiento", () => {
 
   it("un proveedor ausente de config.providers no manda parámetros", async () => {
     const model = scripted([[{ text: "hola" }]]);
-    await turn({ action: "review", path: NOTE }, model, { config: NIM_CONFIG });
+    await turn({ action: "think", path: NOTE }, model, { config: NIM_CONFIG });
     expect(model.doStreamCalls[0]?.temperature).toBeUndefined();
     expect(model.doStreamCalls[0]?.providerOptions).toBeUndefined();
   });
@@ -549,7 +564,7 @@ describe("runTurn con parámetros de generación y razonamiento", () => {
         ]),
       }),
     });
-    const { events } = await turn({ action: "review", path: NOTE }, model);
+    const { events } = await turn({ action: "think", path: NOTE }, model);
 
     const reasoning = ofType(events, "reasoning.delta");
     expect(reasoning.map((e) => e.text)).toEqual([`${SECRET} uno`, " dos"]);
@@ -578,7 +593,7 @@ describe("límite de peticiones", () => {
     });
 
   it("un 429 termina en rate_limited con mensaje en español", async () => {
-    const { events } = await turn({ action: "review", path: NOTE }, failing(tooMany()));
+    const { events } = await turn({ action: "think", path: NOTE }, failing(tooMany()));
     const [error] = ofType(events, "error");
     expect(error?.code).toBe("rate_limited");
     expect(error?.message).toBe("mock limitó las peticiones (429). Espera un minuto y vuelve a intentar.");
@@ -586,19 +601,19 @@ describe("límite de peticiones", () => {
 
   it("agrega la pista de NVIDIA solo con baseURL de nvidia.com, también dentro de un RetryError", async () => {
     const retry = new RetryError({ message: "Failed after 3 attempts", reason: "maxRetriesExceeded", errors: [tooMany(), tooMany()] });
-    const { events } = await turn({ action: "review", path: NOTE }, failing(retry), { config: NVIDIA_CONFIG });
+    const { events } = await turn({ action: "think", path: NOTE }, failing(retry), { config: NVIDIA_CONFIG });
     expect(ofType(events, "error")[0]?.message).toContain("Las cuentas gratis de NVIDIA NIM permiten 40 por minuto.");
   });
 
   it("otro APICallError es provider_error", async () => {
     const boom = new APICallError({ message: "boom", url: "http://x", requestBodyValues: {}, statusCode: 500 });
-    const { events } = await turn({ action: "review", path: NOTE }, failing(boom));
+    const { events } = await turn({ action: "think", path: NOTE }, failing(boom));
     expect(ofType(events, "error")[0]).toMatchObject({ code: "provider_error", message: "mock respondió 500: boom" });
   });
 
   it("turn.end lleva requests igual al número de pasos", async () => {
     const model = scripted([[{ tool: "comment", input: { quote: "El gato negro", kind: "question", body: "¿Por qué?" } }]]);
-    const { events } = await turn({ action: "review", path: NOTE }, model);
+    const { events } = await turn({ action: "think", path: NOTE }, model);
     expect(ofType(events, "turn.end")[0]?.requests).toBe(2);
   });
 
@@ -607,7 +622,7 @@ describe("límite de peticiones", () => {
     const model = scripted([[]], () => waits.listener?.(20_000));
     const events: TurnEvent[] = [];
     const engine = engineFor(model, CONFIG, MODEL_REF, waits);
-    await runTurn({ repo, input: { action: "review", path: NOTE }, engine, modelRef: MODEL_REF, config: CONFIG, emit: (e) => events.push(e) });
+    await runTurn({ repo, input: { action: "think", path: NOTE }, engine, modelRef: MODEL_REF, config: CONFIG, emit: (e) => events.push(e) });
     expect(ofType(events, "rate.wait")).toEqual([expect.objectContaining({ seconds: 20 })]);
     expect(ofType(events, "turn.end")[0]?.requests).toBe(2);
   });
@@ -622,7 +637,7 @@ describe("límite de peticiones", () => {
     });
     const events: TurnEvent[] = [];
     const engine = engineFor(model, CONFIG, MODEL_REF, waits);
-    await runTurn({ repo, input: { action: "review", path: NOTE }, engine, modelRef: MODEL_REF, config: CONFIG, emit: (e) => events.push(e) });
+    await runTurn({ repo, input: { action: "think", path: NOTE }, engine, modelRef: MODEL_REF, config: CONFIG, emit: (e) => events.push(e) });
     expect(ofType(events, "usage")).toEqual([expect.objectContaining({ inputTokens: 5, outputTokens: 7 })]);
     expect(ofType(events, "error")[0]?.code).toBe("rate_limited");
     expect(ofType(events, "turn.end")).toEqual([expect.objectContaining({ status: "error", requests: 3 })]);
@@ -632,7 +647,7 @@ describe("límite de peticiones", () => {
     const model = scripted([[{ tool: "comment", input: { quote: "El gato negro", kind: "question", body: "¿Por qué?" } }]], (index) => {
       if (index > 0) throw new TypeError("fetch failed");
     });
-    const { events } = await turn({ action: "review", path: NOTE }, model);
+    const { events } = await turn({ action: "think", path: NOTE }, model);
     expect(ofType(events, "usage")).toEqual([expect.objectContaining({ inputTokens: 5, outputTokens: 7 })]);
     expect(ofType(events, "error")[0]).toMatchObject({ code: "model_error", message: "fetch failed" });
     expect(ofType(events, "turn.end")).toEqual([expect.objectContaining({ status: "error", requests: 1 })]);
@@ -655,7 +670,7 @@ describe("contexto heredado", () => {
     await put("ideas/.maca/memoria.md", "MEMORIA-CARPETA");
     const model = scripted([[{ text: "nada" }]]);
 
-    const { events } = await turn({ action: "review", path: NOTE }, model);
+    const { events } = await turn({ action: "think", path: NOTE }, model);
 
     const system = systemOf(model);
     const positions = ["REGLA-RAIZ", "REGLA-CARPETA", "MEMORIA-CARPETA"].map((needle) => system.indexOf(needle));
@@ -672,7 +687,7 @@ describe("contexto heredado", () => {
 
   it("sin archivos de contexto no hay encabezado ni evento", async () => {
     const model = scripted([[{ text: "nada" }]]);
-    const { events } = await turn({ action: "review", path: NOTE }, model);
+    const { events } = await turn({ action: "think", path: NOTE }, model);
     expect(systemOf(model)).not.toContain("Contexto de la persona");
     expect(ofType(events, "context.loaded")).toHaveLength(0);
   });
@@ -683,7 +698,7 @@ describe("contexto heredado", () => {
       await writeFile(join(outside, "secreto.md"), "SECRETO-FUERA");
       await symlink(join(outside, "secreto.md"), join(dir, "AGENTS.md"));
       const model = scripted([[{ text: "nada" }]]);
-      const { result } = await turn({ action: "review", path: NOTE }, model);
+      const { result } = await turn({ action: "think", path: NOTE }, model);
       expect(result.status).toBe("noop");
       expect(systemOf(model)).not.toContain("SECRETO-FUERA");
     } finally {
@@ -691,10 +706,10 @@ describe("contexto heredado", () => {
     }
   });
 
-  it("modo comentar: el .md no cambia con contexto heredado", async () => {
+  it("think: el .md no cambia con contexto heredado", async () => {
     await put("AGENTS.md", "REGLA-RAIZ");
     const before = sha256(await onDisk(NOTE));
-    await turn({ action: "review", path: NOTE }, scripted([[{ tool: "comment", input: { quote: "El gato negro", kind: "question", body: "¿Por qué?" } }]]));
+    await turn({ action: "think", path: NOTE }, scripted([[{ tool: "comment", input: { quote: "El gato negro", kind: "question", body: "¿Por qué?" } }]]));
     expect(sha256(await onDisk(NOTE))).toBe(before);
   });
 });
@@ -705,7 +720,7 @@ describe("consolidación de memoria al final del turno", () => {
 
   it("con memory.enabled false no hay llamada extra al modelo", async () => {
     const model = commenting();
-    const { result } = await turn({ action: "review", path: NOTE }, model, { config: withMemory(false) });
+    const { result } = await turn({ action: "think", path: NOTE }, model, { config: withMemory(false) });
     expect(result.status).toBe("ok");
     expect(model.doStreamCalls).toHaveLength(2);
     expect(model.doGenerateCalls).toHaveLength(0);
@@ -713,7 +728,7 @@ describe("consolidación de memoria al final del turno", () => {
 
   it("con memory.enabled true hay una llamada más y turn.end.requests no la cuenta", async () => {
     const model = commenting();
-    const { result, events } = await turn({ action: "review", path: NOTE }, model, { config: withMemory(true) });
+    const { result, events } = await turn({ action: "think", path: NOTE }, model, { config: withMemory(true) });
     expect(result.status).toBe("ok");
     expect(model.doGenerateCalls).toHaveLength(1);
     expect(ofType(events, "turn.end")[0]?.requests).toBe(2);
@@ -721,7 +736,7 @@ describe("consolidación de memoria al final del turno", () => {
 
   it("un turno noop no consolida", async () => {
     const model = scripted([[{ text: "nada que decir" }]]);
-    const { result } = await turn({ action: "review", path: NOTE }, model, { config: withMemory(true) });
+    const { result } = await turn({ action: "think", path: NOTE }, model, { config: withMemory(true) });
     expect(result.status).toBe("noop");
     expect(model.doGenerateCalls).toHaveLength(0);
   });

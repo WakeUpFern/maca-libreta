@@ -21,7 +21,7 @@ function agentPerson(agent: string): Person {
 
 /**
  * Un turno sin modelo (§17.2): espera el mutex del repo, vacía los cambios del usuario, aplica `op`
- * sobre la copia en memoria con las herramientas del modo de la nota y commitea con el agente como autor.
+ * sobre la copia en memoria con las herramientas de escritura y commitea con el agente como autor.
  * Una falla de la herramienta no escribe nada.
  */
 export async function applyExternal(args: { repo: NotesRepo; path: string; op: ExternalOp; agent: string }): Promise<ExternalResult> {
@@ -32,10 +32,10 @@ export async function applyExternal(args: { repo: NotesRepo; path: string; op: E
       try {
         await repo.flushUserChanges();
         const loaded = await loadState(repo, path, `x_${newUlid()}`, agent);
-        const { mode } = loaded.settings;
+        const mode = "write";
         const handler = toolHandlers(mode, loaded.state, () => undefined).find((entry) => entry.name === op.tool);
         if (!handler) {
-          return { ok: false, code: "tool_not_allowed", message: `${op.tool} no está permitido en una nota en modo ${mode}` };
+          return { ok: false, code: "tool_not_allowed", message: `${op.tool} no está permitido` };
         }
         const output = handler.run(op.input, "ext");
         const { sha } = await commitTurnState(repo, {

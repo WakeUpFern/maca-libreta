@@ -48,18 +48,9 @@ function plural(count: number, one: string, many: string): string | null {
 
 function promptOf(input: TurnInput, state: TurnState): string | null {
   switch (input.action) {
-    case "review":
-      return null;
     case "think":
       return input.selection?.text ?? null;
-    case "explain":
-    case "challenge":
-    case "deepen":
-    case "draw":
-      return input.selection.text;
     case "ask":
-      return input.question;
-    case "chat":
       return input.message;
     case "reply":
     case "apply": {
@@ -131,7 +122,7 @@ export type LoadedNote = Awaited<ReturnType<typeof loadState>>;
 
 /**
  * Escribe a disco solo lo que cambió en `state` y lo commitea con `author` (§9.3 paso 5).
- * Barrera del invariante: en modo comentar, un cambio en el texto lanza invariant_violation sin escribir nada.
+ * Barrera del invariante: en modo comment, un cambio en el texto lanza invariant_violation sin escribir nada.
  * `{ sha: null }` si no hubo herramientas con efecto, si `signal` se abortó antes del commit o si git no vio cambios.
  */
 export async function commitTurnState(
@@ -141,7 +132,7 @@ export async function commitTurnState(
   const { path, state, loaded } = args;
   const edited = state.content !== loaded.original.content;
   if (args.mode === "comment" && edited) {
-    throw new TurnError("invariant_violation", "un turno en modo comentar cambió el texto de la nota");
+    throw new TurnError("invariant_violation", "un turno en modo comment cambió el texto de la nota");
   }
 
   const { tally } = state;
@@ -170,12 +161,17 @@ export async function commitTurnState(
   return repo.commitFiles(files, args.author, args.message);
 }
 
-function modeFor(input: TurnInput, noteMode: NoteSettings["mode"]): ToolMode {
-  if (input.action === "apply") return "apply";
-  if (input.action === "chat" && noteMode === "comment") {
-    throw new TurnError("mode_mismatch", "chat solo existe en modo escribir");
+/** Juego de herramientas según quién pidió el turno: el buddy solo comenta; la persona puede pedir que se edite. */
+export function modeFor(input: TurnInput): ToolMode {
+  switch (input.action) {
+    case "think":
+      return "comment";
+    case "ask":
+    case "reply":
+      return "write";
+    case "apply":
+      return "apply";
   }
-  return noteMode;
 }
 
 /**
@@ -230,7 +226,7 @@ export async function runTurn(opts: {
       const path = normalizeNotePath(input.path);
       const loaded = await loadState(repo, path, turnId, author);
       const { state } = loaded;
-      const mode = modeFor(input, loaded.settings.mode);
+      const mode = modeFor(input);
       if ((input.action === "reply" || input.action === "apply") && !state.comments.some((c) => c.id === input.commentId)) {
         throw new TurnError("comment_not_found", `no hay un comentario ${input.commentId} en ${path}`);
       }

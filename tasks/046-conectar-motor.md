@@ -1,6 +1,6 @@
 # 046 — Conectar el motor Claude Code al servidor
 
-**Estado:** pendiente
+**Estado:** en curso
 **Modelo asignado:** sonnet (varias piezas conectadas: selección de motor, estado, apagado)
 **Historial:** —
 **Plan:** `SPEC.md` §12.7.2 y §12.7.5

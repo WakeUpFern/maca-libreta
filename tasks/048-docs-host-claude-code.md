@@ -1,6 +1,6 @@
 # 048 — README: correr en el host con Claude Code
 
-**Estado:** pendiente
+**Estado:** en curso
 **Modelo asignado:** haiku (documentación con contenido dado)
 **Historial:** —
 **Plan:** `SPEC.md` S1, §12.3 y §12.7

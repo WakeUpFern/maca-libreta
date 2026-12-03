@@ -1,6 +1,6 @@
 # 044 — Proveedor `claude-code` en la config
 
-**Estado:** pendiente
+**Estado:** en curso
 **Modelo asignado:** haiku (esquema y valor por defecto, con interfaz dada)
 **Historial:** —
 **Plan:** `SPEC.md` §12.7.1 y supuesto S27

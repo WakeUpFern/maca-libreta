@@ -1,6 +1,6 @@
 # 041 — Spike del Claude Agent SDK
 
-**Estado:** pendiente
+**Estado:** en curso
 **Modelo asignado:** sonnet (investigación con código real; las respuestas fijan el contrato de 045)
 **Historial:** —
 **Plan:** `SPEC.md` §12.7, sobre todo §12.7.7

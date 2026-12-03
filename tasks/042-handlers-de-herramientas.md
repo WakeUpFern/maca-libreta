@@ -1,6 +1,6 @@
 # 042 — Separar la lógica de las herramientas de su envoltura del AI SDK
 
-**Estado:** pendiente
+**Estado:** en curso
 **Modelo asignado:** haiku (refactor de un archivo con interfaz dada; las pruebas actuales lo cubren)
 **Historial:** —
 **Plan:** `SPEC.md` §12.7.3

@@ -1,12 +1,13 @@
 # 043 — Interfaz `Engine` y motor del AI SDK
 
-**Estado:** en curso (ronda de feedback)
+**Estado:** aprobado
 **Modelo asignado:** opus (cambio transversal: turno, consolidación, selección de modelo y helpers de pruebas; toca el flujo de commits)
 **Historial:**
 - Intento 1 (opus, rama `task/043-interfaz-engine` @ b7ed6db): el traslado es fiel y hay 616 pruebas en verde, pero hay una regresión. Un turno que falla a la mitad (p. ej. 429 en el paso 2 tras un paso con tokens) ya no emite `usage` y `turn.end.requests` cuenta solo las esperas. Antes emitía el uso parcial y `steps + rateRetries`. El ticket pedía comportamiento intacto; documentarlo en §9.3 no basta. Feedback (ronda única):
   1. `EngineError` suma `readonly partial?: { usage: Usage; requests: number }` (actualiza §12.7.2). `aiSdkEngine` lo llena al relanzar si hubo al menos un paso o una espera; `runTurn` lo usa en `end()` para emitir `usage` (si hubo pasos) y `requests` igual que antes del refactor. Revierte el párrafo de §9.3 que documentaba la pérdida.
   2. Prueba en `tests/core/agent/turn.test.ts`: un modelo falso del AI SDK que completa un paso con uso y luego responde 429 produce `usage` con los tokens del paso y `turn.end` `error` con `requests` = pasos + esperas.
   3. Nits del review, opcionales: el `kind` del motor sin proveedor y el nombre del proveedor en los mensajes de error. Si los tocas, que el mensaje vuelva a usar el id del `ModelRef`.
+- Ronda de feedback (opus, rama `task/043-interfaz-engine` @ 721f65e): aprobado. `EngineError.partial` restituye `usage` y `requests` en turnos que fallan; 618 pruebas en verde. Nits opcionales no aplicados.
 **Plan:** `SPEC.md` §12.7.2
 
 ## Objetivo

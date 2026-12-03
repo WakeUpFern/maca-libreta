@@ -1,8 +1,9 @@
 # 045 — Motor Claude Code
 
-**Estado:** en curso
+**Estado:** aprobado
 **Modelo asignado:** opus (diseño de un módulo nuevo con sesiones, procesos y el invariante del modo comentar)
-**Historial:** —
+**Historial:**
+- Intento 1 (opus, rama `task/045-motor-claude-code` @ 402614e): aprobado. E1–E9 en verde y E10 corrido con éxito con la sesión del host y el binario incluido del SDK; 640 pruebas. AC2b parametrizada por motor sin cambiar sus aserciones. Acepto `persistSession: false` y el orden real de E7 en SPEC. Nit sin bloquear: `slot.verified` se marca al consumir el `init`; si el SDK llamara a una herramienta antes de que el bucle lea ese mensaje, la llamada se negaría con `tool_not_allowed` (falla cerrada, no abierta).
 **Plan:** `SPEC.md` §12.7.4 y §12.7.6
 
 ## Objetivo

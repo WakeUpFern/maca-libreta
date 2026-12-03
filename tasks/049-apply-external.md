@@ -1,6 +1,6 @@
 # 049 — `applyExternal` y `commitTurnState`
 
-**Estado:** aprobado
+**Estado:** integrado (84a0bd9)
 **Modelo asignado:** opus (toca el flujo de commits y la barrera del invariante del modo comentar)
 **Historial:** intento 1 con worker-opus (2026-12-03): aprobado, rama task/049-apply-external (d3a16ba). Desviaciones aceptadas y ya en SPEC §17.2: `commitTurnState` recibe `mode` y `signal`; `withLock(fn, { wait })`; `createNote(path, content, commit?)`; `no_change` si git no ve cambios.
 **Plan:** `SPEC.md` §17.2, supuestos S29 y S30

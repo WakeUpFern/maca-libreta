@@ -9,7 +9,7 @@ import { POST as createNote } from "../../src/app/api/notes/route";
 import { POST as postRevert } from "../../src/app/api/revert/route";
 import { POST as postTurn } from "../../src/app/api/turn/route";
 import { type CommitInfo, NoteView } from "../../src/core/schemas";
-import { createMockModel, MOCK_MODEL_REF } from "../../src/server/mock-model";
+import { createMockEngine, MOCK_MODEL_REF } from "../../src/server/mock-model";
 import { notePath, openVault, readEvents, request, type Vault } from "./helpers";
 
 const NOTE = "n.md";
@@ -28,7 +28,7 @@ async function aiCommit(): Promise<string> {
 
 beforeEach(async () => {
   vault = await openVault();
-  Object.assign(vault.context, { makeModel: createMockModel(vault.repo), forcedModel: MOCK_MODEL_REF });
+  Object.assign(vault.context, { makeEngine: createMockEngine(vault.repo), forcedModel: MOCK_MODEL_REF });
   await createNote(request("POST", "/api/notes", { path: NOTE, content: TEXT }));
   await putSettings(request("PUT", `/api/note/settings?${q}`, { mode: "write" }));
 });

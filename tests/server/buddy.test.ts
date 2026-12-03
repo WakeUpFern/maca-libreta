@@ -13,7 +13,7 @@ import { AppConfig } from "../../src/core/schemas";
 import { buddyEventsResponse, buddyHub, type BuddyTrigger, type CreatedComment, startBuddy, type ThinkRequest } from "../../src/server/buddy";
 import { type AppContext, setContext } from "../../src/server/context";
 import { runProactiveThink } from "../../src/server/turns";
-import { CONFIG, request, scripted, USER } from "../api/helpers";
+import { CONFIG, engineOf, request, scripted, USER } from "../api/helpers";
 
 const run = promisify(execFile);
 const NOTE = "bio/fotosintesis.md";
@@ -345,8 +345,8 @@ describe("integración: autosave → router → think", () => {
     const context: AppContext = {
       repo,
       config,
-      makeModel: () =>
-        scripted([[{ tool: "comment", input: { quote: LINE, kind: "question", body: "¿Y de dónde sale el agua?" } }]]),
+      makeEngine: () =>
+        engineOf(scripted([[{ tool: "comment", input: { quote: LINE, kind: "question", body: "¿Y de dónde sale el agua?" } }]])),
     };
     setContext(context);
     const { router, calls } = fakeRouter(async () => YES);

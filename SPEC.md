@@ -411,11 +411,11 @@ SSE con `event: <tipo>` y `data: <JSON>`. Cada evento lleva `turnId`. El cliente
 | `turn.end` | `{ requests?, status: "ok" \| "noop" \| "error" \| "aborted" }` | Último evento del turno. `noop` = la IA no cambió nada (sin commit). `requests` no cuenta la consolidación de memoria |
 | `memory.updated` | `{ sha, applied }` | Después de `turn.end`, si la consolidación (§9.7) hizo su commit y el stream sigue abierto; si no, no se emite |
 | `rate.wait` | `{ seconds }` | El proveedor respondió 429 y el servidor espera antes de reintentar (`Retry-After` o 20 s y 40 s; ticket 026) |
-| `error` | `{ code, message }` | Antes de `turn.end` con `status: "error"`. Códigos del ejecutor: `mode_mismatch`, `comment_not_found`, `invariant_violation`, `hash_mismatch` (la nota cambió en disco durante un turno que la edita), `model_error`, `invalid_path`, `internal` y los de `RepoError` |
+| `error` | `{ code, message }` | Antes de `turn.end` con `status: "error"`. Códigos del ejecutor: `mode_mismatch`, `comment_not_found`, `invariant_violation`, `hash_mismatch` (la nota cambió en disco durante un turno que la edita), `model_error`, `invalid_path`, `internal` y los de `RepoError`. Códigos del motor (`EngineError`, §12.7.2): `engine_unavailable`, `rate_limited`, `provider_error`, `model_unsupported`, `model_error` |
 
 **Streaming de dibujos.** Si el proveedor transmite la entrada de la herramienta en partes, el servidor extrae cada elemento SVG en cuanto se cierra, lo sanitiza y emite `drawing.element`. Si no, emite todos al recibir la llamada completa. La animación del cliente es la misma en ambos casos.
 
-**Límite de peticiones (ticket 026).** `resolveModel` envuelve `fetch` con `rateLimitedFetch` (`src/core/rate-limit.ts`): ante un 429 espera `Retry-After` (máx. 65 s) o 20 s y luego 40 s, y reintenta hasta 2 veces; un 5xx se reintenta una vez tras 2 s. `streamText` usa `maxRetries: 0`. `turn.end` lleva `requests` (pasos + reintentos por límite). Un `APICallError` 429 termina en el código `rate_limited` con mensaje en español; otro estado, en `provider_error`.
+**Límite de peticiones (ticket 026).** `resolveModel` envuelve `fetch` con `rateLimitedFetch` (`src/core/rate-limit.ts`): ante un 429 espera `Retry-After` (máx. 65 s) o 20 s y luego 40 s, y reintenta hasta 2 veces; un 5xx se reintenta una vez tras 2 s. `streamText` usa `maxRetries: 0`. `turn.end` lleva `requests` (pasos + reintentos por límite; lo cuenta el motor). En `aiSdkEngine` (§12.7.2), un `APICallError` 429 termina en el código `rate_limited` con mensaje en español; otro estado, en `provider_error`.
 
 **Detalles del ejecutor (ticket 009).** El `input` de `tool.call` de `draw` omite `svg`, que llega sin sanitizar. Si ya hay un turno en el repo, `runTurn` lanza `RepoError` `turn_in_progress` sin emitir eventos, y la ruta responde 409; cualquier otro fallo termina en `error` + `turn.end`.
 
@@ -590,13 +590,26 @@ Tipos: commits de IA con edición de texto usan `ai(edit):`; solo comentarios o 
 1. Tomar el mutex del repo (o 409).
 2. **Vaciar cambios del usuario:** si hay cambios sin commit en archivos del repo, commit del usuario `docs: autosave` antes de seguir. Así el commit de la IA queda aislado.
 3. Leer la nota, comentarios y dibujos a memoria.
-4. Correr el modelo con las herramientas del modo (máximo `maxAgentSteps` pasos). Cada herramienta modifica solo la copia en memoria y emite eventos.
+4. Correr el motor (`engine.runTurn`, §12.7.2) con las herramientas del modo (máximo `maxAgentSteps` pasos). Cada herramienta modifica solo la copia en memoria y emite eventos. Un `EngineError` termina en `error` con su `code` y su `message`; cualquier otra excepción del motor, en `model_error`.
 5. Si terminó bien y algo cambió: escribir a disco solo los archivos cambiados, `git add` solo esas rutas, un commit con autor de IA. Emitir `commit`.
 6. Si no cambió nada: sin commit, `turn.end` con `noop`.
 7. Si hubo error o aborto: descartar la memoria, sin escribir, `turn.end` con `error` o `aborted`.
 8. Soltar el mutex siempre (`finally`).
 
 En modo comentar, el paso 5 nunca incluye el `.md` (la barrera de 7.3 lo garantiza).
+
+```ts
+export async function runTurn(opts: {
+  repo: NotesRepo; input: TurnInput;
+  engine: Engine;            // §12.7.2
+  modelRef: ModelRef;        // autor de los commits y turn.start
+  config: AppConfig; signal?: AbortSignal; emit: (e: TurnEvent) => void;
+  toolHandlers?: typeof toolHandlers; // solo pruebas (AC2b)
+  memoryEngine?: Engine;     // consolidación (§9.7); sin él, `engine`
+}): Promise<TurnResult>;
+```
+
+`usage` se emite si hubo al menos una respuesta del modelo, también cuando el motor falla a la mitad: un `EngineError` lleva en `partial` lo gastado hasta ese momento, y `turn.end.requests` cuenta pasos más esperas igual que en un turno completo.
 
 ### 9.4 Autosave del usuario
 
@@ -665,12 +678,12 @@ Ticket 033 (`src/core/agent/consolidate.ts`). Después de un turno `ok`, `runTur
 ```ts
 export type TurnDigest = { notePath: string; action: string; userText: string; aiOutputs: string[]; outcome?: "accepted" | "dismissed" | "replied" };
 export async function consolidateMemory(args: {
-  model: LanguageModel; repo: NotesRepo; digest: TurnDigest; signal?: AbortSignal; personaInGit?: boolean;
+  engine: Engine; repo: NotesRepo; digest: TurnDigest; signal?: AbortSignal; personaInGit?: boolean;
 }): Promise<{ sha: string | null; applied: number; rejected: number }>;
 ```
 
 1. `digest`: ruta de la nota, acción, texto de la persona (selección, pregunta, mensaje o el último mensaje del hilo, leído antes de correr el modelo) y lo que produjo la IA (texto, cuerpos de comentarios y sugerencias, respuestas, títulos de dibujos y el asunto del commit). `outcome` lo llena el ticket 039.
-2. Una sola llamada `generateText` con `Output.object` y esquema `{ memory: MemoryOp[], persona: MemoryOp[] }` (máx. 5 por lista), `maxRetries: 0`. Instrucciones en `comportamiento/consolidar.md`; el prompt lleva la nota (recortada), `<carpeta>/.maca/memoria.md`, la persona y el turno.
+2. Una sola llamada `engine.complete` (en `aiSdkEngine`, `generateText` con `Output.object`) con esquema `{ memory: MemoryOp[], persona: MemoryOp[] }` (máx. 5 por lista), `maxRetries: 0`. Instrucciones en `comportamiento/consolidar.md`; el prompt lleva la nota (recortada), `<carpeta>/.maca/memoria.md`, la persona y el turno.
 3. Si ambas listas vienen vacías, nada más. Si no, se aplica con `applyMemoryOps` (§4) sobre los archivos releídos en ese momento; las consolidaciones de un mismo repo aplican en serie. Las operaciones rechazadas se registran en el log.
 4. Si algo se aplicó: un commit aparte con autor `maca <ai@local>` por la cola del repo (no por `withLock`) con solo esas rutas. Nunca toca notas, `.meta/` ni `AGENTS.md`.
    ```
@@ -681,7 +694,7 @@ export async function consolidateMemory(args: {
    Persona: 1 borrada
    ```
 5. `personaInGit: false`: la persona se escribe con `NotesRepo.writeUntracked` (sin commit) y `.notes-app/persona.md` se agrega al `.gitignore` del vault en el mismo commit; con `true`, si estaba en `.gitignore` se quita. Solo se toca `.gitignore` cuando cambia la persona.
-6. Modelo: `config.memory.model` si está (S25); si no, el de la nota. Si el de Ajustes no se puede resolver, ese turno no consolida.
+6. Motor: el de `config.memory.model` si está (S25, vía `chooseEngine`); si no, el del turno. Si el de Ajustes no se puede resolver, ese turno no consolida.
 7. Un fallo del consolidador (modelo, validación, git) se registra en el log y no cambia el estado ni los eventos del turno. Cerrar el stream no aborta la consolidación.
 8. Se emite `memory.updated` (§6) si hubo commit. Revertirlo con §9.5 restaura la memoria anterior.
 
@@ -832,7 +845,7 @@ export type GenerationSettings = {
 export function generationSettings(provider: ProviderConfig, params: GenerationParams | undefined): GenerationSettings;
 ```
 
-`runTurn` busca `config.generation[modelKey(modelRef)]` y el `ProviderConfig` de `modelRef.provider`, y pasa el resultado a `streamText`. Para `openai-compatible`, el estilo efectivo es `params.thinkingStyle ?? provider.thinking`, porque en un mismo proveedor (NIM) Nemotron usa plantilla y Kimi usa `reasoning_effort`. Traducción de `thinking`:
+`chooseEngine` busca `config.generation[modelKey(ref)]` y el `ProviderConfig` de `ref.provider` y se los pasa a `aiSdkEngine`, que llama a `generationSettings` y pasa el resultado a `streamText`. Para `openai-compatible`, el estilo efectivo es `params.thinkingStyle ?? provider.thinking`, porque en un mismo proveedor (NIM) Nemotron usa plantilla y Kimi usa `reasoning_effort`. Traducción de `thinking`:
 
 | Proveedor | `thinking` | `providerOptions` |
 | --- | --- | --- |
@@ -864,7 +877,7 @@ export function generationSettings(provider: ProviderConfig, params: GenerationP
 
 ### 12.7 Motor Claude Code
 
-**Estado: interfaz fijada el 2026-12-03 y corregida con el spike 041 (`docs/engine/claude-code-spike.md`, SDK 0.3.335), sin implementar.** El principio está confirmado en S4 y S1 (corre en el host).
+**Estado: interfaz fijada el 2026-12-03 y corregida con el spike 041 (`docs/engine/claude-code-spike.md`, SDK 0.3.335). La interfaz `Engine` y `aiSdkEngine` están implementadas (043); el motor Claude Code, no.** El principio está confirmado en S4 y S1 (corre en el host).
 
 **Idea.** El diff es el disparador y Claude decide si responde. El ciclo del buddy no cambia (§9.4: commit del autosave, umbral, enfriamiento y portero opcional Laya, §16). Lo que cambia es quién piensa. Hoy `runTurn` llama a `streamText` con un `LanguageModel`. Con este cambio llama a un **motor** (`Engine`), y hay dos: el actual sobre el AI SDK y uno nuevo sobre el Claude Agent SDK. Todo lo demás del turno es común: el mutex, la copia en memoria (S12), la validación de las herramientas, el commit único y la consolidación.
 
@@ -921,8 +934,9 @@ export type EngineTurnResult = {
 
 export class EngineError extends Error {
   constructor(
-    readonly code: "engine_unavailable" | "rate_limited" | "provider_error" | "model_unsupported",
+    readonly code: "engine_unavailable" | "rate_limited" | "provider_error" | "model_unsupported" | "model_error",
     message: string,           // en español, sin credenciales ni cuerpos de petición
+    readonly partial?: { usage: Usage; requests: number }, // lo gastado antes de fallar, si hubo un paso o una espera
   );
 }
 
@@ -939,9 +953,17 @@ export interface Engine {
 }
 ```
 
-- **`aiSdkEngine(model: LanguageModel, provider: ProviderConfig, generation)`** (`src/core/agent/engines/ai-sdk.ts`) envuelve el código actual: `streamText` con `toAiSdkTools(handlers)`, `isStepCount(maxSteps)` y el manejo de 429 de §6. Su comportamiento no cambia y las pruebas de hoy siguen pasando sin tocarlas.
-- **`runTurn` (§9.3)** recibe `engine: Engine` en lugar de `model: LanguageModel`. `memoryModel` pasa a ser `memoryEngine?: Engine`. La opción de prueba `buildTools` se conserva.
-- **`chooseModel`** (`src/server/context.ts`) pasa a ser `chooseEngine(context, settingsModel, input, waits) → { ref, engine }`. Para `claude-code` devuelve el motor compartido del proceso: un solo pool de sesiones por servidor, creado la primera vez que se usa. `context.makeModel`, el gancho de las pruebas, pasa a ser `context.makeEngine`.
+- **`aiSdkEngine`** (`src/core/agent/engines/ai-sdk.ts`, ticket 043) envuelve el código de antes: `streamText` con `toAiSdkTools(turn.tools)`, `isStepCount(maxSteps)`, `toolCallConcurrency: 1`, `maxRetries: 0`, los eventos `text.delta`, `reasoning.delta` y `rate.wait`, y el manejo de 429 de §6, que traduce un `APICallError` a `EngineError` (`rate_limited` o `provider_error`, con el id del proveedor en el mensaje). Otra excepción durante el turno sale como `EngineError("model_error")` con su mensaje. En ambos casos el error lleva `partial` si hubo al menos un paso o una espera. Si un motor lanza algo que no es `EngineError`, `runTurn` lo vuelve `model_error` sin uso. `complete` usa `generateText` con `Output.object`. `close()` no hace nada. `kind` es el del proveedor, u `openai-compatible` si no hay proveedor (modelo simulado).
+  ```ts
+  export function aiSdkEngine(args: {
+    model: LanguageModel;
+    provider: ProviderConfig | undefined;   // generationSettings y mensajes de 429
+    generation: GenerationParams | undefined;
+    waits?: RateWaitSink;                   // el listener se instala solo durante runTurn
+  }): Engine;
+  ```
+- **`runTurn` (§9.3)** recibe `engine: Engine` en lugar de `model: LanguageModel`. `memoryModel` pasa a ser `memoryEngine?: Engine`. La opción de prueba `buildTools` pasa a ser `toolHandlers?: typeof toolHandlers`.
+- **`chooseModel`** (`src/server/context.ts`) pasa a ser `chooseEngine(context, settingsModel, input, waits) → { ref, engine }`. Para `claude-code` devolverá el motor compartido del proceso (045): un solo pool de sesiones por servidor, creado la primera vez que se usa; hasta entonces `resolveModel` lanza `engine_kind`. `context.makeModel`, el gancho de las pruebas, pasa a ser `context.makeEngine: (ref, input) => Engine | Promise<Engine>`; el modelo simulado (`MACA_TEST_MODEL=mock`) se envuelve con `aiSdkEngine` (`createMockEngine`).
 
 #### 12.7.3 Herramientas compartidas (`src/core/agent/tools.ts`)
 

@@ -10,7 +10,7 @@ import { POST as postTurn } from "../../src/app/api/turn/route";
 import type { RouterDecision } from "../../src/core/router";
 import { NoteView } from "../../src/core/schemas";
 import { decisionLogOf } from "../../src/server/decisions";
-import { createMockModel, MOCK_MODEL_REF } from "../../src/server/mock-model";
+import { createMockEngine, MOCK_MODEL_REF } from "../../src/server/mock-model";
 import { notePath, openVault, readEvents, request, type Vault } from "./helpers";
 
 const NOTE = "n.md";
@@ -32,7 +32,7 @@ async function outcome(): Promise<string | undefined> {
 
 beforeEach(async () => {
   vault = await openVault();
-  Object.assign(vault.context, { makeModel: createMockModel(vault.repo), forcedModel: MOCK_MODEL_REF });
+  Object.assign(vault.context, { makeEngine: createMockEngine(vault.repo), forcedModel: MOCK_MODEL_REF });
   await createNote(request("POST", "/api/notes", { path: NOTE, content: TEXT }));
   await readEvents(await postTurn(request("POST", "/api/turn", { action: "review", path: NOTE })));
   const comment = (await view()).comments[0];

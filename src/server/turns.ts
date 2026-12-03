@@ -3,7 +3,7 @@ import { log } from "../core/log";
 import type { RateWaitSink } from "../core/rate-limit";
 import { runTurn } from "../core/agent/turn";
 import type { TurnRequest } from "../core/schemas";
-import { type AppContext, chooseModel, getContext } from "./context";
+import { type AppContext, chooseEngine, getContext } from "./context";
 import { markOutcome } from "./decisions";
 import { HttpError } from "./http";
 import { readComments, readSettings, requireComment } from "./notes";
@@ -39,14 +39,14 @@ async function prepareTurn(context: AppContext, input: TurnInput): Promise<Run> 
     requireComment(await readComments(context.repo, input.path), input.commentId);
   }
   const waits: RateWaitSink = {};
-  const { ref, model } = await chooseModel(context, settings.model, input, waits);
+  const { ref, engine } = await chooseEngine(context, settings.model, input, waits);
   const memory = await memorySetup(context, input);
   return async (emit, signal) => {
     let ok = false;
     const result = await runTurn({
       repo: context.repo,
       input,
-      model,
+      engine,
       modelRef: ref,
       config: memory.config,
       signal,
@@ -54,22 +54,21 @@ async function prepareTurn(context: AppContext, input: TurnInput): Promise<Run> 
         if (event.type === "turn.end") ok = event.status === "ok";
         emit(event);
       },
-      waits,
-      memoryModel: memory.model,
+      memoryEngine: memory.engine,
     });
     if (ok && input.action === "apply") await markOutcome(context, input.path, input.commentId, "accepted");
     return result;
   };
 }
 
-/** Modelo de la consolidación (§9.7): el de Ajustes si hay uno; si no se puede resolver, el turno sigue sin consolidar. */
+/** Motor de la consolidación (§9.7): el de Ajustes si hay uno; si no se puede resolver, el turno sigue sin consolidar. */
 async function memorySetup(context: AppContext, input: TurnInput) {
   const { config } = context;
-  if (!config.memory.enabled || config.memory.model === undefined) return { config, model: undefined };
+  if (!config.memory.enabled || config.memory.model === undefined) return { config, engine: undefined };
   try {
-    return { config, model: (await chooseModel(context, config.memory.model, input)).model };
+    return { config, engine: (await chooseEngine(context, config.memory.model, input)).engine };
   } catch (error) {
     log.error("modelo de memoria no disponible", { message: error instanceof Error ? error.message : String(error) });
-    return { config: { ...config, memory: { ...config.memory, enabled: false } }, model: undefined };
+    return { config: { ...config, memory: { ...config.memory, enabled: false } }, engine: undefined };
   }
 }

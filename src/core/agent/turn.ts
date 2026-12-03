@@ -1,18 +1,16 @@
-import { APICallError, isStepCount, RetryError, type LanguageModel, type LanguageModelUsage, streamText } from "ai";
 import { parseCommentsFile, serializeCommentsFile } from "../comments-store";
 import { parseDrawingsFile, serializeDrawingsFile } from "../drawings-store";
-import { generationSettings, modelKey } from "../generation";
 import { loadInheritedContext, renderInheritedContext } from "../context-files";
 import { log, redact } from "../log";
 import { newUlid, parseMetaFile } from "../meta-file";
 import { AI_EMAIL, type FileChange, type NotesRepo, RepoError, sha256 } from "../notes-repo";
-import type { RateWaitSink } from "../rate-limit";
 import { InvalidPathError, metaDirOf, normalizeNotePath } from "../paths";
-import { type AppConfig, type ModelRef, type ProviderConfig, NoteSettings, type Usage } from "../schemas";
+import { type AppConfig, type ModelRef, NoteSettings } from "../schemas";
 import { collectOutputs, consolidateAfterTurn, type TurnDigest } from "./consolidate";
+import { type Engine, EngineError, type EngineSpent, type EngineTurnResult } from "./engine";
 import type { ToolMode, TurnEvent, TurnInput, TurnStatus } from "./events";
 import { actionMessage, systemPrompt } from "./prompts";
-import { buildTools, type TurnState, withoutSvg } from "./tools";
+import { toolHandlers, type TurnState } from "./tools";
 
 export { type TurnEvent, TurnEventSchema, type TurnInput } from "./events";
 
@@ -35,30 +33,10 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function apiCallErrorOf(error: unknown): APICallError | null {
-  if (APICallError.isInstance(error)) return error;
-  if (RetryError.isInstance(error) && APICallError.isInstance(error.lastError)) return error.lastError;
-  return null;
-}
-
-function describeApiError(error: APICallError, provider: ProviderConfig | undefined, name: string): { code: string; message: string } {
-  if (error.statusCode === 429) {
-    const nvidia =
-      provider !== undefined &&
-      provider.kind !== "anthropic" &&
-      provider.kind !== "claude-code" &&
-      /(^|\.)nvidia\.com$/i.test(new URL(provider.baseURL).hostname);
-    const hint = nvidia ? " Las cuentas gratis de NVIDIA NIM permiten 40 por minuto." : "";
-    return { code: "rate_limited", message: `${name} limitó las peticiones (429). Espera un minuto y vuelve a intentar.${hint}` };
+function describeError(error: unknown): { code: string; message: string } {
+  if (error instanceof TurnError || error instanceof RepoError || error instanceof EngineError) {
+    return { code: error.code, message: error.message };
   }
-  const short = Array.from(error.message.replace(/\s+/g, " ").trim()).slice(0, 200).join("");
-  return { code: "provider_error", message: `${name} respondió ${error.statusCode ?? "con un error"}: ${short}` };
-}
-
-function describeError(error: unknown, provider?: ProviderConfig, name = "El proveedor"): { code: string; message: string } {
-  if (error instanceof TurnError || error instanceof RepoError) return { code: error.code, message: error.message };
-  const api = apiCallErrorOf(error);
-  if (api) return describeApiError(api, provider, name);
   if (error instanceof InvalidPathError) return { code: "invalid_path", message: error.message };
   return { code: "internal", message: errorMessage(error) };
 }
@@ -122,11 +100,6 @@ function commitMessage(opts: { input: TurnInput; path: string; modelRef: ModelRe
   return lines.join("\n");
 }
 
-function addTokens(total: number | null, more: number | undefined): number | null {
-  if (more === undefined) return total;
-  return (total ?? 0) + more;
-}
-
 async function loadState(repo: NotesRepo, path: string, turnId: string, author: string) {
   const { content, hash } = await repo.readNote(path);
   const meta = metaDirOf(path);
@@ -171,47 +144,40 @@ function modeFor(input: TurnInput, noteMode: NoteSettings["mode"]): ToolMode {
 export async function runTurn(opts: {
   repo: NotesRepo;
   input: TurnInput;
-  model: LanguageModel;
+  engine: Engine;
+  /** Autor de los commits y `turn.start`. */
   modelRef: ModelRef;
   config: AppConfig;
   signal?: AbortSignal;
   emit: (e: TurnEvent) => void;
   /** Solo para pruebas de la barrera de invariante (AC2b): reemplaza el juego de herramientas. */
-  buildTools?: typeof buildTools;
-  /** Recibe las esperas por límite de peticiones del proveedor; quien creó el modelo llama al listener. */
-  waits?: RateWaitSink;
-  /** Modelo de la consolidación de memoria (§9.7); sin él se usa `model`. */
-  memoryModel?: LanguageModel;
+  toolHandlers?: typeof toolHandlers;
+  /** Motor de la consolidación de memoria (§9.7); sin él se usa `engine`. */
+  memoryEngine?: Engine;
 }): Promise<TurnResult> {
   const { repo, input, modelRef, signal } = opts;
   const produced = collectOutputs();
+  let rateWaits = 0;
   const emit = (event: TurnEvent) => {
+    if (event.type === "rate.wait") rateWaits++;
     produced.collect(event);
     opts.emit(event);
   };
   const finished: { digest?: TurnDigest } = {};
   const turnId = `t_${newUlid()}`;
   const author = `${modelRef.provider}/${modelRef.model}`.slice(0, AUTHOR_MAX);
-  const usage: Usage = { inputTokens: null, outputTokens: null, totalTokens: null };
-  let steps = 0;
+  let spent: EngineSpent | null = null;
   let usageSent = false;
-  let rateRetries = 0;
-  const provider = opts.config.providers.find((entry) => entry.id === modelRef.provider);
-  if (opts.waits) {
-    opts.waits.listener = (ms) => {
-      rateRetries++;
-      emit({ type: "rate.wait", turnId, seconds: Math.ceil(ms / 1000) });
-    };
-  }
 
+  /** Sin respuestas del modelo (solo esperas por límite, o el motor no corrió) no hay uso que reportar. */
   const sendUsage = () => {
-    if (usageSent || steps === 0) return;
+    if (usageSent || spent === null || spent.requests === rateWaits) return;
     usageSent = true;
-    emit({ type: "usage", turnId, ...usage });
+    emit({ type: "usage", turnId, ...spent.usage });
   };
   const end = (status: TurnStatus, sha: string | null = null): TurnResult => {
     sendUsage();
-    emit({ type: "turn.end", turnId, status, requests: steps + rateRetries });
+    emit({ type: "turn.end", turnId, status, requests: spent?.requests ?? rateWaits });
     return { status, sha };
   };
 
@@ -246,62 +212,26 @@ export async function runTurn(opts: {
         });
       }
 
-      const generation = provider ? generationSettings(provider, opts.config.generation[modelKey(modelRef)]) : {};
-
-      const result = streamText({
-        ...generation,
-        model: opts.model,
-        instructions: systemPrompt(mode, loaded.settings.instructions, renderInheritedContext(inherited)),
-        prompt: actionMessage(input, state),
-        tools: (opts.buildTools ?? buildTools)(mode, state, emit),
-        stopWhen: isStepCount(opts.config.maxAgentSteps),
-        toolCallConcurrency: 1,
-        abortSignal: signal,
-        maxRetries: 0,
-      });
-
-      const invalidCalls = new Set<string>();
+      let ran: EngineTurnResult;
       try {
-        for await (const part of result.stream) {
-          switch (part.type) {
-            case "text-delta":
-              emit({ type: "text.delta", turnId, text: part.text });
-              break;
-            case "reasoning-delta":
-              emit({ type: "reasoning.delta", turnId, text: part.text });
-              break;
-            case "tool-call":
-              if (part.invalid) {
-                invalidCalls.add(part.toolCallId);
-                emit({ type: "tool.call", turnId, callId: part.toolCallId, name: part.toolName, input: withoutSvg(part.input) });
-              }
-              break;
-            case "tool-error":
-              if (invalidCalls.has(part.toolCallId)) {
-                emit({
-                  type: "tool.result",
-                  turnId,
-                  callId: part.toolCallId,
-                  name: part.toolName,
-                  ok: false,
-                  error: errorMessage(part.error),
-                });
-              }
-              break;
-            case "finish-step":
-              steps++;
-              accumulate(usage, part.usage);
-              break;
-            case "error":
-              throw part.error;
-          }
-        }
+        ran = await opts.engine.runTurn({
+          turnId,
+          notePath: path,
+          mode,
+          system: systemPrompt(mode, loaded.settings.instructions, renderInheritedContext(inherited)),
+          prompt: actionMessage(input, state),
+          tools: (opts.toolHandlers ?? toolHandlers)(mode, state, emit),
+          maxSteps: opts.config.maxAgentSteps,
+          signal,
+          emit,
+        });
       } catch (error) {
+        if (error instanceof EngineError) spent = error.partial ?? null;
         if (signal?.aborted) return end("aborted");
-        if (apiCallErrorOf(error)) throw error;
-        throw new TurnError("model_error", errorMessage(error));
+        throw error instanceof EngineError ? error : new TurnError("model_error", errorMessage(error));
       }
-      if (signal?.aborted) return end("aborted");
+      spent = ran;
+      if (ran.status === "aborted" || signal?.aborted) return end("aborted");
       sendUsage();
 
       const edited = state.content !== loaded.original.content;
@@ -340,7 +270,7 @@ export async function runTurn(opts: {
       return end("ok", sha);
     } catch (error) {
       if (signal?.aborted) return end("aborted");
-      const { code, message } = describeError(error, provider, modelRef.provider);
+      const { code, message } = describeError(error);
       const safe = redact(message);
       log.error("turno de IA falló", { turnId, code, message: safe });
       emit({ type: "error", turnId, code, message: safe });
@@ -349,9 +279,8 @@ export async function runTurn(opts: {
   });
 
   if (finished.digest && opts.config.memory.enabled) {
-    if (opts.waits) opts.waits.listener = undefined;
     await consolidateAfterTurn({
-      model: opts.memoryModel ?? opts.model,
+      engine: opts.memoryEngine ?? opts.engine,
       repo,
       digest: finished.digest,
       personaInGit: opts.config.memory.personaInGit,
@@ -360,10 +289,4 @@ export async function runTurn(opts: {
     });
   }
   return result;
-}
-
-function accumulate(total: Usage, step: LanguageModelUsage): void {
-  total.inputTokens = addTokens(total.inputTokens, step.inputTokens);
-  total.outputTokens = addTokens(total.outputTokens, step.outputTokens);
-  total.totalTokens = addTokens(total.totalTokens, step.totalTokens);
 }

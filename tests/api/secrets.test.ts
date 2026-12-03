@@ -9,7 +9,7 @@ import { GET as getProviders } from "../../src/app/api/providers/route";
 import { POST as postTurn } from "../../src/app/api/turn/route";
 import { resolveModel } from "../../src/core/providers";
 import { AppConfig } from "../../src/core/schemas";
-import { failing, openVault, readEvents, request, scripted, type Vault } from "./helpers";
+import { engineOf, failing, openVault, readEvents, request, scripted, type Vault } from "./helpers";
 
 const run = promisify(execFile);
 const SENTINEL = "sk-test-SENTINEL";
@@ -33,11 +33,13 @@ beforeEach(async () => {
   vi.stubEnv("X_API_KEY", SENTINEL);
   vault = await openVault({
     config: CONFIG,
-    makeModel: (ref) => {
+    makeEngine: (ref) => {
       resolveModel(ref, CONFIG.providers);
-      return failNext
-        ? failing(`401 Unauthorized: Bearer ${SENTINEL} rechazada por el proveedor`)
-        : scripted([[{ tool: "comment", input: { quote: "Hola mundo.", kind: "question", body: "¿qué mundo?" } }]]);
+      return engineOf(
+        failNext
+          ? failing(`401 Unauthorized: Bearer ${SENTINEL} rechazada por el proveedor`)
+          : scripted([[{ tool: "comment", input: { quote: "Hola mundo.", kind: "question", body: "¿qué mundo?" } }]]),
+      );
     },
   });
   await createNote(request("POST", "/api/notes", { path: NOTE, content: "# T\n\nHola mundo.\n" }));

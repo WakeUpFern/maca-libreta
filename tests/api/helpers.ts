@@ -1,12 +1,15 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { LanguageModel } from "ai";
 import { convertArrayToReadableStream, MockLanguageModelV4 } from "ai/test";
+import type { Engine } from "../../src/core/agent/engine";
+import { aiSdkEngine } from "../../src/core/agent/engines/ai-sdk";
 import { TurnEventSchema, type TurnEvent } from "../../src/core/agent/turn";
 import { makeReanchorHook } from "../../src/core/note-view";
 import { type NotesRepo, openNotesRepo } from "../../src/core/notes-repo";
 import { AppConfig } from "../../src/core/schemas";
-import { type AppContext, type ModelFactory, setContext } from "../../src/server/context";
+import { type AppContext, type EngineFactory, setContext } from "../../src/server/context";
 
 export const USER = { name: "Fer", email: "fer@example.com" };
 
@@ -19,7 +22,7 @@ export const CONFIG = AppConfig.parse({
 
 export type Vault = { dir: string; repo: NotesRepo; context: AppContext; cleanup: () => Promise<void> };
 
-export async function openVault(opts: { config?: AppConfig; makeModel?: ModelFactory } = {}): Promise<Vault> {
+export async function openVault(opts: { config?: AppConfig; makeEngine?: EngineFactory } = {}): Promise<Vault> {
   const dir = await mkdtemp(join(tmpdir(), "maca-api-"));
   let repo: NotesRepo | undefined;
   repo = await openNotesRepo({
@@ -28,7 +31,7 @@ export async function openVault(opts: { config?: AppConfig; makeModel?: ModelFac
     autosaveCommitSeconds: 3600,
     beforeUserCommit: (changed) => makeReanchorHook(repo as NotesRepo)(changed),
   });
-  const context: AppContext = { repo, config: opts.config ?? CONFIG, makeModel: opts.makeModel };
+  const context: AppContext = { repo, config: opts.config ?? CONFIG, makeEngine: opts.makeEngine };
   setContext(context);
   return {
     dir,
@@ -40,6 +43,11 @@ export async function openVault(opts: { config?: AppConfig; makeModel?: ModelFac
       await rm(dir, { recursive: true, force: true });
     },
   };
+}
+
+/** El modelo simulado detrás del motor del AI SDK, sin proveedor ni parámetros de generación. */
+export function engineOf(model: LanguageModel): Engine {
+  return aiSdkEngine({ model, provider: undefined, generation: undefined });
 }
 
 export function request(method: string, path: string, body?: unknown): Request {

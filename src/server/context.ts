@@ -1,25 +1,27 @@
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import type { LanguageModel } from "ai";
+import type { Engine } from "../core/agent/engine";
+import { aiSdkEngine } from "../core/agent/engines/ai-sdk";
 import type { TurnInput } from "../core/agent/events";
+import { modelKey } from "../core/generation";
 import { log } from "../core/log";
 import { makeReanchorHook } from "../core/note-view";
 import { type NotesRepo, openNotesRepo } from "../core/notes-repo";
 import { resolveModel } from "../core/providers";
 import type { RateWaitSink } from "../core/rate-limit";
 import { AppConfig, type ModelRef } from "../core/schemas";
-import { createMockModel, MOCK_MODEL_REF } from "./mock-model";
+import { createMockEngine, MOCK_MODEL_REF } from "./mock-model";
 
 export const CONFIG_PATH = ".notes-app/config.json";
 
-export type ModelFactory = (ref: ModelRef, input: TurnInput) => LanguageModel | Promise<LanguageModel>;
+export type EngineFactory = (ref: ModelRef, input: TurnInput) => Engine | Promise<Engine>;
 
 export type AppContext = {
   readonly repo: NotesRepo;
   config: AppConfig;
   /** Reemplaza la resolución de proveedores (pruebas y modo simulado). */
-  readonly makeModel?: ModelFactory;
+  readonly makeEngine?: EngineFactory;
   /** Ignora el modelo configurado y usa este (modo simulado). */
   readonly forcedModel?: ModelRef;
 };
@@ -71,7 +73,7 @@ async function createContext(): Promise<AppContext> {
   const context: AppContext = {
     repo,
     config,
-    ...(mock ? { makeModel: createMockModel(repo), forcedModel: MOCK_MODEL_REF } : {}),
+    ...(mock ? { makeEngine: createMockEngine(repo), forcedModel: MOCK_MODEL_REF } : {}),
   };
   installShutdown(repo);
   return context;
@@ -106,17 +108,18 @@ export function setContext(context: AppContext | null): void {
   holder[globalKey] = context === null ? undefined : Promise.resolve(context);
 }
 
-export type ChosenModel = { ref: ModelRef; model: LanguageModel };
+export type ChosenEngine = { ref: ModelRef; engine: Engine };
 
-export async function chooseModel(
+export async function chooseEngine(
   context: AppContext,
   settingsModel: ModelRef | undefined,
   input: TurnInput,
   waits?: RateWaitSink,
-): Promise<ChosenModel> {
+): Promise<ChosenEngine> {
   const ref = context.forcedModel ?? settingsModel ?? context.config.defaultModel;
-  const model = context.makeModel
-    ? await context.makeModel(ref, input)
-    : resolveModel(ref, context.config.providers, process.env, { onRateLimitWait: (ms) => waits?.listener?.(ms) });
-  return { ref, model };
+  if (context.makeEngine) return { ref, engine: await context.makeEngine(ref, input) };
+  const { providers, generation } = context.config;
+  const model = resolveModel(ref, providers, process.env, { onRateLimitWait: (ms) => waits?.listener?.(ms) });
+  const provider = providers.find((entry) => entry.id === ref.provider);
+  return { ref, engine: aiSdkEngine({ model, provider, generation: generation[modelKey(ref)], waits }) };
 }

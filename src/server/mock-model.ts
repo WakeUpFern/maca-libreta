@@ -1,4 +1,6 @@
 import type { LanguageModel } from "ai";
+import type { Engine } from "../core/agent/engine";
+import { aiSdkEngine } from "../core/agent/engines/ai-sdk";
 import type { TurnInput } from "../core/agent/events";
 import { parseCommentsFile } from "../core/comments-store";
 import type { NotesRepo } from "../core/notes-repo";
@@ -121,4 +123,10 @@ export function createMockModel(repo: NotesRepo): (ref: ModelRef, input: TurnInp
       }),
     });
   };
+}
+
+/** Motor del modo de prueba: el modelo simulado detrás de `aiSdkEngine`, sin proveedor ni parámetros. */
+export function createMockEngine(repo: NotesRepo): (ref: ModelRef, input: TurnInput) => Promise<Engine> {
+  const makeModel = createMockModel(repo);
+  return async (ref, input) => aiSdkEngine({ model: await makeModel(ref, input), provider: undefined, generation: undefined });
 }

@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 import { MockLanguageModelV4, convertArrayToReadableStream } from "ai/test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { consolidateMemory, type TurnDigest } from "../../../src/core/agent/consolidate";
+import { aiSdkEngine } from "../../../src/core/agent/engines/ai-sdk";
 import { type TurnEvent, TurnEventSchema, runTurn } from "../../../src/core/agent/turn";
 import { parseMemoryFile } from "../../../src/core/memory-file";
 import { AI_EMAIL, type NotesRepo, openNotesRepo } from "../../../src/core/notes-repo";
@@ -67,6 +68,10 @@ function model(ops: Ops | Error): MockLanguageModelV4 {
   });
 }
 
+function engineOf(m: MockLanguageModelV4) {
+  return aiSdkEngine({ model: m, provider: undefined, generation: undefined });
+}
+
 function config(memory: Record<string, unknown> = {}): AppConfig {
   return AppConfig.parse({
     version: 1,
@@ -93,7 +98,7 @@ async function turn(m: MockLanguageModelV4, cfg: AppConfig) {
   const result = await runTurn({
     repo,
     input: { action: "explain", path: NOTE, selection: { text: "El gato negro", range: { from: 9, to: 22 } } },
-    model: m,
+    engine: engineOf(m),
     modelRef: MODEL_REF,
     config: cfg,
     emit: (event) => events.push(TurnEventSchema.parse(event)),
@@ -177,7 +182,7 @@ describe("consolidateMemory", () => {
   it("operaciones vacías no generan commit", async () => {
     const before = (await git("rev-parse", "HEAD")).trim();
 
-    const result = await consolidateMemory({ model: model({ memory: [], persona: [] }), repo, digest: DIGEST });
+    const result = await consolidateMemory({ engine: engineOf(model({ memory: [], persona: [] })), repo, digest: DIGEST });
 
     expect(result).toEqual({ sha: null, applied: 0, rejected: 0 });
     expect((await git("rev-parse", "HEAD")).trim()).toBe(before);
@@ -187,7 +192,7 @@ describe("consolidateMemory", () => {
     const before = (await git("rev-parse", "HEAD")).trim();
 
     const result = await consolidateMemory({
-      model: model({ memory: [{ op: "delete", id: "NOEXISTE" }], persona: [] }),
+      engine: engineOf(model({ memory: [{ op: "delete", id: "NOEXISTE" }], persona: [] })),
       repo,
       digest: DIGEST,
     });
@@ -198,14 +203,14 @@ describe("consolidateMemory", () => {
 
   it("revertir el commit maca: memoria restaura la memoria anterior", async () => {
     await consolidateMemory({
-      model: model({ memory: [{ op: "add", section: "decisiones", text: "Primera decisión." }], persona: [] }),
+      engine: engineOf(model({ memory: [{ op: "add", section: "decisiones", text: "Primera decisión." }], persona: [] })),
       repo,
       digest: DIGEST,
     });
     const first = await readFile(join(dir, MEMORY), "utf8");
     const [entry] = parseMemoryFile(first, "memory").entries;
     const second = await consolidateMemory({
-      model: model({ memory: [{ op: "update", id: entry?.id ?? "", text: "Decisión corregida." }], persona: [] }),
+      engine: engineOf(model({ memory: [{ op: "update", id: entry?.id ?? "", text: "Decisión corregida." }], persona: [] })),
       repo,
       digest: DIGEST,
     });

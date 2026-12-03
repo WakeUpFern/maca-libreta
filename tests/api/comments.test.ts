@@ -8,8 +8,8 @@ import { PUT as putSettings } from "../../src/app/api/note/settings/route";
 import { POST as createNote } from "../../src/app/api/notes/route";
 import { POST as postTurn } from "../../src/app/api/turn/route";
 import { Comment, NoteView } from "../../src/core/schemas";
-import { createMockModel, MOCK_MODEL_REF } from "../../src/server/mock-model";
-import { notePath, openVault, readEvents, request, scripted, type Vault } from "./helpers";
+import { createMockEngine, MOCK_MODEL_REF } from "../../src/server/mock-model";
+import { engineOf, notePath, openVault, readEvents, request, scripted, type Vault } from "./helpers";
 
 const NOTE = "n.md";
 const TEXT = "# T\n\nEl gato negro duerme aquí.\n";
@@ -24,7 +24,7 @@ async function view(): Promise<NoteView> {
 
 beforeEach(async () => {
   vault = await openVault();
-  Object.assign(vault.context, { makeModel: createMockModel(vault.repo), forcedModel: MOCK_MODEL_REF });
+  Object.assign(vault.context, { makeEngine: createMockEngine(vault.repo), forcedModel: MOCK_MODEL_REF });
   await createNote(request("POST", "/api/notes", { path: NOTE, content: TEXT }));
   await readEvents(await postTurn(request("POST", "/api/turn", { action: "review", path: NOTE })));
   commentId = (await view()).comments[0]?.id ?? "";
@@ -86,7 +86,7 @@ describe("mutaciones durante un turno", () => {
     const gate = new Promise<void>((done) => {
       release = done;
     });
-    Object.assign(vault.context, { makeModel: () => scripted([[]], () => gate) });
+    Object.assign(vault.context, { makeEngine: () => engineOf(scripted([[]], () => gate)) });
     const running = await postTurn(request("POST", "/api/turn", { action: "review", path: NOTE }));
     const responses = [
       await reply(request("POST", `/api/comment/reply?${q}&id=${commentId}`, { body: "x", askAi: false })),

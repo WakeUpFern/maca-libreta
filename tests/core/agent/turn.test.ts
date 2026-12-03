@@ -7,10 +7,12 @@ import { promisify } from "node:util";
 import { APICallError, RetryError } from "ai";
 import { MockLanguageModelV4, convertArrayToReadableStream } from "ai/test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { buildTools } from "../../../src/core/agent/tools";
+import { aiSdkEngine } from "../../../src/core/agent/engines/ai-sdk";
+import { toolHandlers } from "../../../src/core/agent/tools";
 import { type TurnEvent, TurnEventSchema, type TurnInput, runTurn } from "../../../src/core/agent/turn";
 import { createAnchor } from "../../../src/core/anchoring";
 import { newCommentId, serializeCommentsFile } from "../../../src/core/comments-store";
+import { modelKey } from "../../../src/core/generation";
 import type { RateWaitSink } from "../../../src/core/rate-limit";
 import { AI_EMAIL, type NotesRepo, openNotesRepo, sha256 } from "../../../src/core/notes-repo";
 import { AppConfig, CommentsFile, DrawingsFile, type ModelRef } from "../../../src/core/schemas";
@@ -65,6 +67,12 @@ function scripted(steps: Call[][], onStep?: (index: number) => void | Promise<vo
   });
 }
 
+/** El motor del AI SDK con el proveedor y los parámetros de generación de `config`, como lo arma el servidor. */
+function engineFor(model: MockLanguageModelV4, config: AppConfig, ref: ModelRef, waits?: RateWaitSink) {
+  const provider = config.providers.find((entry) => entry.id === ref.provider);
+  return aiSdkEngine({ model, provider, generation: config.generation[modelKey(ref)], waits });
+}
+
 let dir: string;
 let repo: NotesRepo;
 
@@ -87,17 +95,17 @@ async function setMode(mode: "comment" | "write"): Promise<void> {
 async function turn(
   input: TurnInput,
   model: MockLanguageModelV4,
-  extra: { config?: AppConfig; modelRef?: ModelRef; signal?: AbortSignal; onEvent?: (e: TurnEvent) => void; buildTools?: typeof buildTools } = {},
+  extra: { config?: AppConfig; modelRef?: ModelRef; signal?: AbortSignal; onEvent?: (e: TurnEvent) => void; toolHandlers?: typeof toolHandlers } = {},
 ) {
   const events: TurnEvent[] = [];
   const result = await runTurn({
     repo,
     input,
-    model,
+    engine: engineFor(model, extra.config ?? CONFIG, extra.modelRef ?? MODEL_REF),
     modelRef: extra.modelRef ?? MODEL_REF,
     config: extra.config ?? CONFIG,
     signal: extra.signal,
-    buildTools: extra.buildTools,
+    toolHandlers: extra.toolHandlers,
     emit: (event) => {
       events.push(TurnEventSchema.parse(event));
       extra.onEvent?.(event);
@@ -162,7 +170,7 @@ describe("runTurn en modo comentar", () => {
     const model = scripted([[{ tool: "replace", input: { old_text: "El perro", new_text: "El lobo" } }]]);
 
     const { result, events } = await turn({ action: "review", path: NOTE }, model, {
-      buildTools: (_mode, state, emit) => buildTools("write", state, emit),
+      toolHandlers: (_mode, state, emit) => toolHandlers("write", state, emit),
     });
 
     expect(result).toEqual({ status: "error", sha: null });
@@ -541,9 +549,36 @@ describe("límite de peticiones", () => {
     const waits: RateWaitSink = {};
     const model = scripted([[]], () => waits.listener?.(20_000));
     const events: TurnEvent[] = [];
-    await runTurn({ repo, input: { action: "review", path: NOTE }, model, modelRef: MODEL_REF, config: CONFIG, waits, emit: (e) => events.push(e) });
+    const engine = engineFor(model, CONFIG, MODEL_REF, waits);
+    await runTurn({ repo, input: { action: "review", path: NOTE }, engine, modelRef: MODEL_REF, config: CONFIG, emit: (e) => events.push(e) });
     expect(ofType(events, "rate.wait")).toEqual([expect.objectContaining({ seconds: 20 })]);
     expect(ofType(events, "turn.end")[0]?.requests).toBe(2);
+  });
+
+  it("un 429 después de un paso con uso emite ese uso y turn.end cuenta pasos más esperas", async () => {
+    const waits: RateWaitSink = {};
+    const model = scripted([[{ tool: "comment", input: { quote: "El gato negro", kind: "question", body: "¿Por qué?" } }]], (index) => {
+      if (index === 0) return;
+      waits.listener?.(20_000);
+      waits.listener?.(40_000);
+      throw tooMany();
+    });
+    const events: TurnEvent[] = [];
+    const engine = engineFor(model, CONFIG, MODEL_REF, waits);
+    await runTurn({ repo, input: { action: "review", path: NOTE }, engine, modelRef: MODEL_REF, config: CONFIG, emit: (e) => events.push(e) });
+    expect(ofType(events, "usage")).toEqual([expect.objectContaining({ inputTokens: 5, outputTokens: 7 })]);
+    expect(ofType(events, "error")[0]?.code).toBe("rate_limited");
+    expect(ofType(events, "turn.end")).toEqual([expect.objectContaining({ status: "error", requests: 3 })]);
+  });
+
+  it("un fallo que no es del proveedor después de un paso también emite el uso de ese paso", async () => {
+    const model = scripted([[{ tool: "comment", input: { quote: "El gato negro", kind: "question", body: "¿Por qué?" } }]], (index) => {
+      if (index > 0) throw new TypeError("fetch failed");
+    });
+    const { events } = await turn({ action: "review", path: NOTE }, model);
+    expect(ofType(events, "usage")).toEqual([expect.objectContaining({ inputTokens: 5, outputTokens: 7 })]);
+    expect(ofType(events, "error")[0]).toMatchObject({ code: "model_error", message: "fetch failed" });
+    expect(ofType(events, "turn.end")).toEqual([expect.objectContaining({ status: "error", requests: 1 })]);
   });
 });
 

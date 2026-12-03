@@ -1,10 +1,10 @@
-import { generateText, type LanguageModel, Output } from "ai";
 import { z } from "zod";
 import { memoryPathOf, PERSONA_PATH } from "../context-files";
 import { log, redact } from "../log";
 import { applyMemoryOps, type MemoryKind, MemoryOp } from "../memory-file";
 import { AI_EMAIL, type FileChange, type NotesRepo, type Person } from "../notes-repo";
 import { cargarComportamiento } from "./comportamiento";
+import type { Engine } from "./engine";
 import type { TurnEvent } from "./events";
 
 export type TurnDigest = {
@@ -134,26 +134,24 @@ async function applyOps(args: {
  * y en la persona, en un commit propio `maca: memoria` (§9.7). Nunca toca notas ni AGENTS.md.
  */
 export async function consolidateMemory(args: {
-  model: LanguageModel;
+  engine: Engine;
   repo: NotesRepo;
   digest: TurnDigest;
   signal?: AbortSignal;
   /** false: la persona se escribe sin commitear y queda en el .gitignore del vault. */
   personaInGit?: boolean;
 }): Promise<ConsolidationResult> {
-  const { model, repo, digest, signal } = args;
+  const { engine, repo, digest, signal } = args;
   const [note, memory, persona] = await Promise.all([
     repo.readNote(digest.notePath),
     repo.readVaultFile(memoryPathOf(digest.notePath)),
     repo.readVaultFile(PERSONA_PATH),
   ]);
-  const { output: ops } = await generateText({
-    model,
-    output: Output.object({ schema: ConsolidationOps }),
-    instructions: cargarComportamiento().consolidar,
+  const ops = await engine.complete({
+    system: cargarComportamiento().consolidar,
     prompt: promptFor(digest, note.content, memory, persona),
-    abortSignal: signal,
-    maxRetries: 0,
+    schema: ConsolidationOps,
+    signal,
   });
   if (ops.memory.length + ops.persona.length === 0) return { sha: null, applied: 0, rejected: 0 };
   return serialized(repo, () => applyOps({ repo, digest, ops, personaInGit: args.personaInGit ?? true }));
@@ -192,7 +190,7 @@ export function collectOutputs(): { collect: (event: TurnEvent) => void; outputs
 
 /** Corre la consolidación después de un turno; un fallo se registra y no se propaga. */
 export async function consolidateAfterTurn(args: {
-  model: LanguageModel;
+  engine: Engine;
   repo: NotesRepo;
   digest: TurnDigest;
   personaInGit: boolean;

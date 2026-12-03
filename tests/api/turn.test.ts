@@ -6,9 +6,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { PUT as putSettings } from "../../src/app/api/note/settings/route";
 import { POST as createNote } from "../../src/app/api/notes/route";
 import { POST as postTurn } from "../../src/app/api/turn/route";
-import { createMockModel, firstSentence, MOCK_MODEL_REF } from "../../src/server/mock-model";
+import { createMockEngine, firstSentence, MOCK_MODEL_REF } from "../../src/server/mock-model";
 import type { TurnEvent } from "../../src/core/agent/turn";
-import { notePath, openVault, readEvents, request, scripted, type Vault } from "./helpers";
+import { engineOf, notePath, openVault, readEvents, request, scripted, type Vault } from "./helpers";
 
 const run = promisify(execFile);
 const NOTE = "ideas/n.md";
@@ -31,10 +31,10 @@ afterEach(() => vault.cleanup());
 describe("POST /api/turn con modelo guionizado", () => {
   beforeEach(async () => {
     vault = await openVault({
-      makeModel: () =>
-        scripted([
+      makeEngine: () =>
+        engineOf(scripted([
           [{ tool: "comment", input: { quote: "La casa es grande.", kind: "question", body: "¿grande?" } }],
-        ]),
+        ])),
     });
   });
 
@@ -73,7 +73,7 @@ describe("turnos simultáneos", () => {
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
-    vault = await openVault({ makeModel: () => scripted([[]], () => gate) });
+    vault = await openVault({ makeEngine: () => engineOf(scripted([[]], () => gate)) });
     await seed();
 
     const first = await postTurn(request("POST", "/api/turn", { action: "review", path: NOTE }));
@@ -91,8 +91,8 @@ describe("turnos simultáneos", () => {
 describe("modo de prueba MACA_TEST_MODEL=mock", () => {
   beforeEach(async () => {
     vault = await openVault();
-    const factory = createMockModel(vault.repo);
-    Object.assign(vault.context, { makeModel: factory, forcedModel: MOCK_MODEL_REF });
+    const factory = createMockEngine(vault.repo);
+    Object.assign(vault.context, { makeEngine: factory, forcedModel: MOCK_MODEL_REF });
   });
 
   it("firstSentence ignora el título y devuelve una cita única", () => {

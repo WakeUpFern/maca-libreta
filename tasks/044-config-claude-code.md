@@ -1,9 +1,10 @@
 # 044 — Proveedor `claude-code` en la config
 
-**Estado:** en curso
+**Estado:** aprobado
 **Modelo asignado:** haiku (esquema y valor por defecto, con interfaz dada)
 **Historial:**
 - Intento 1 (haiku, rama `task/044-config-claude-code` @ c46a7ca): esquema, `resolveModel`, `providerStatus`, `generationSettings` y `defaultProviders` correctos, con 604 pruebas en verde. Faltó conectar `defaultProviders` al arranque porque el ticket apuntaba a `src/server/context.ts` y la config por defecto se crea en `src/core/notes-repo.ts`. **El error fue del ticket**, que ya está corregido. Feedback (ronda única): conecta el arranque según «Interfaz exacta» y quita el literal duplicado de `defaultProviders(false)`.
+- Ronda de feedback (haiku, rama `task/044-config-claude-code` @ e8f1554): aprobado. Arranque conectado con `findInPath` y `defaultProviders`; 609 pruebas en verde.
 **Plan:** `SPEC.md` §12.7.1 y supuesto S27
 
 ## Objetivo

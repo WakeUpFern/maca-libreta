@@ -1,6 +1,6 @@
 # 046 — Conectar el motor Claude Code al servidor
 
-**Estado:** en curso (ronda de feedback)
+**Estado:** aprobado
 **Modelo asignado:** sonnet (varias piezas conectadas: selección de motor, estado, apagado)
 **Historial:**
 - Intento 1 (sonnet, rama `task/046-conectar-motor` @ 192b3be): la conexión, el apagado y las pruebas están bien, con 649 pruebas en verde. Feedback (ronda única):
@@ -8,6 +8,7 @@
   2. **Regla de disponibilidad con API key.** SPEC §12.7.5 ya tiene la regla nueva (`tokenSource` o `apiKeySource`). Aplícala en `probeStatus` con una prueba para cada caso: sesión, solo key, ninguna.
   4. **Key vacía.** `.env.example` trae `ANTHROPIC_API_KEY=` vacía y Next.js la carga como cadena vacía. `engineEnv(env = process.env)` en `claude-code.ts` quita esa variable si está vacía, y la usan el motor, `complete` y `probeStatus`. Prueba: vacía → ausente; con valor → presente. (Agregado al worker ya lanzado.)
   3. **Opciones del sondeo.** Agrega `strictMcpConfig: true` a las opciones de `probeStatus`, como pide §12.7.5, para no cargar los conectores de la cuenta.
+- Ronda de feedback (sonnet, rama `task/046-conectar-motor` @ 2e07b74): aprobado. Los cuatro puntos aplicados con pruebas; 655 pruebas en verde.
 **Plan:** `SPEC.md` §12.7.2 y §12.7.5
 
 ## Objetivo

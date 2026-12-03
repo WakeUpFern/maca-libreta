@@ -1015,7 +1015,7 @@ query({
     persistSession: false,       // no guarda la conversación (con el texto de la nota) en los proyectos de Claude Code
     cwd: sessionDir,             // carpeta vacía propia (os.tmpdir()/maca-claude/<hash>); nunca el vault
     includePartialMessages: true,// para text.delta
-    env: process.env,
+    env: engineEnv(),            // process.env sin ANTHROPIC_API_KEY si está vacía (046)
   },
 })
 ```

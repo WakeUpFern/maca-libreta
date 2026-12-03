@@ -82,7 +82,7 @@ Para Ollama corriendo en tu máquina:
 
 ## Usar tu libreta desde Claude
 
-Claude, desde cualquier carpeta, puede leer, buscar, comentar y crear notas de tu libreta. Solo edita notas que estén en modo escribir. Cada cambio de Claude es un commit con autor `claude-externo` que se revierte desde el historial.
+Claude, desde cualquier carpeta, puede leer, buscar, comentar y crear notas de tu libreta. Puede editar cualquier nota. Cada cambio de Claude es un commit con autor `claude-externo` que se revierte desde el historial.
 
 Requisito: Maca corriendo (`pnpm start`).
 
@@ -180,19 +180,19 @@ Para usar Ollama del host desde el contenedor, el host se alcanza como `host.doc
 
 En el host, arranca Ollama con `OLLAMA_HOST=0.0.0.0 ollama serve`, o configura la misma variable en el servicio de Ollama.
 
-### Maca proactiva (opcional)
+### Router opcional (portero)
 
-Maca puede intervenir sola cuando guardas un cambio, a través de un router de decisiones. El router corre en un contenedor aparte, `laya`, que solo se levanta con su perfil:
+Maca siempre lee tus cambios guardados. Sin router, el modelo decide si comenta. Con un router de decisiones puedes filtrar antes. Se configura solo en `config.json` (sección `router`, con `kind` `laya` o `jev`); la interfaz no lo ofrece. El router corre en un contenedor aparte, `laya`, que solo se levanta con su perfil:
 
 ```sh
-# En .env: LAYA_API_KEY=<una clave cualquiera>, MACA_ROUTER=laya, MACA_ROUTER_URL=http://laya:8000 y MACA_ROUTER_KEY=<la misma clave>
+# En .env: LAYA_API_KEY=<una clave cualquiera>, MACA_ROUTER_URL=http://laya:8000 y MACA_ROUTER_KEY=<la misma clave>
 docker compose --profile buddy up -d --build
 ```
 
 - Descarga: unos 1.8 GB de imagen y unos 650 MB de pesos de Hugging Face en el primer arranque (volumen `laya-cache`).
 - RAM esperada: unos 1.6 GiB en CPU, medidos con el modelo `multilingual`.
 - El puerto de `laya` no se publica al host. Solo `maca` lo alcanza en `http://laya:8000`.
-- Sin el perfil, `docker compose up` no construye ni arranca `laya`, y Maca se queda callada.
+- Sin el perfil, `docker compose up` no construye ni arranca `laya`, y con el router apuntando a un servicio caído Maca se queda callada.
 
 ## Variables de entorno
 

@@ -1,6 +1,6 @@
 # Plan: Maca como buddy (tono, carpetas con memoria, router Laya)
 
-**Fecha:** 2026-12-01 · **Estado:** propuesta, pendiente de revisión de Fernando · **Tickets:** 027–040
+**Fecha:** 2026-12-01 · **Estado:** histórico, superado por `SPEC.md` (tickets 054–057): sin modos, buddy siempre activo y router opcional solo en `config.json` · **Tickets:** 027–040
 
 Este plan no trae código. Define tres metas, los supuestos que hay que confirmar y el orden de los tickets. Cuando Fernando lo apruebe, el líder copia los supuestos confirmados a `SPEC.md` §1 y la tabla de tickets a `SPEC.md` §15 antes de lanzar workers.
 

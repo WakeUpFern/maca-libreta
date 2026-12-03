@@ -59,7 +59,7 @@ Reglas:
 
 - TypeScript en modo `strict`. Validación con Zod en cada frontera (API, herramientas del agente, archivos JSON).
 - Pruebas con Vitest. El anclaje de comentarios y las operaciones de edición se prueban antes de construir la interfaz.
-- Invariante: en modo comentar, el `.md` de una nota nunca cambia. Hay una prueba para eso y no se borra.
+- Invariante: un turno que Maca inicia por su cuenta nunca cambia el `.md`. Hay una prueba para eso y no se borra.
 - No implementar OAuth propio de Claude. La suscripción solo se usa a través del Claude Agent SDK.
 - Las API keys nunca se escriben en el repo de notas, en logs ni en commits.
 - Todo SVG de la IA se sanitiza antes de guardarse o mostrarse.

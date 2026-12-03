@@ -1,8 +1,8 @@
 # 057 — SPEC y docs sin modos ni router
 
-**Estado:** pendiente (va primero: CLAUDE.md pide actualizar SPEC antes del código)
+**Estado:** aprobado
 **Modelo asignado:** haiku (solo texto)
-**Historial:** —
+**Historial:** haiku, intento 1: PASS. El líder corrigió dos frases de §5.3 y la firma de `startBuddy`.
 
 ## Objetivo
 

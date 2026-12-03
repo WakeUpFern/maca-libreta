@@ -34,7 +34,7 @@ Cada pregunta abierta de la descripción tiene aquí una decisión. Todas son **
 | --- | --- | --- | --- |
 | S1 | ¿Dónde corre el MVP? | **Confirmado (2026-12-03): en el host.** La forma principal de correr Maca es `pnpm build && pnpm start` (o `pnpm dev`) en la máquina del usuario, escuchando solo en `127.0.0.1`. Así el motor Claude Code (§12.7) usa directo el binario `claude` y la sesión del usuario. `Dockerfile` y `docker-compose.yml` se conservan como opción secundaria para quien use solo proveedores HTTP u Ollama; con Docker el motor `claude-code` no está disponible. | Cambió de Docker a host al elegir Claude Code como motor: montar `~/.claude` en un contenedor complica la instalación y expone la sesión. Antes: Docker por preferencia de Fernando (2026-12-01). |
 | S2 | ¿Un repo por usuario o por carpeta? | **Confirmado: modelo de vault como Obsidian.** El usuario elige una carpeta (el *vault*) y esa carpeta es un repo git con todas sus notas. Una instancia del servidor sirve un vault a la vez, fijado con `MACA_VAULT_DIR` (en Docker, el volumen montado en `/vault`). Si la carpeta no es repo, el servidor hace `git init` y un commit inicial. Cambiar de vault desde la interfaz queda para después. | Un solo historial, un solo lock, un solo remoto por vault. |
-| S3 | ¿Modo escribir edita directo o propone? | **Confirmado: edita directo.** Cada turno es un commit revertible con un clic. | Git ya da revisión y reversa. |
+| S3 | ¿Maca edita directo o propone? | **Confirmado: edita directo, solo cuando la persona lo pide.** Los turnos que pueden editar (`ask`, `reply`, `apply`, §7.3) hacen un commit revertible con un clic. | Git ya da revisión y reversa. |
 | S4 | Proveedores | **Confirmado (2026-12-03): motor intercambiable, Claude Code como motor principal.** Maca es una herramienta personal y open source, no un SaaS: quien la clona la instala en su máquina y usa el agente o modelo que ya paga. El motor por defecto es **Claude Code a través del Claude Agent SDK**, con la sesión que cada persona ya tiene iniciada en su Claude Code (Maca nunca ve ni guarda credenciales). Los proveedores **compatible con OpenAI** (NIM, DeepSeek, Qwen, OpenRouter, etc.), **Ollama** y Anthropic con API key siguen como alternativas en la misma capa. Detalle en [12.7](#127-motor-claude-code). | El costo marginal es cero para quien ya paga una suscripción, y nadie depende de un servidor de Maca. Un motor intercambiable deja que cada quien use lo que tenga. |
 | S5 | Licencia | **Confirmado: MIT.** | Decisión de Fernando. |
 | S6 | Dirección visual | **Confirmado: guía de diseño de FEBAcode** (`docs/diseno/guia-febacode.md`): Manrope, tinta azul marino, un acento del logo, esquinas de 14 px, base neutra. Los tokens de la guía se vuelven variables CSS `--maca-*`. | Decisión de Fernando. |
@@ -42,7 +42,7 @@ Cada pregunta abierta de la descripción tiene aquí una decisión. Todas son **
 | S8 | Suscripciones de IA sin créditos de API | Ver [12.3](#123-suscripciones). La suscripción de Claude se usa solo a través de Claude Code y el Agent SDK, con el login propio de Claude Code. Maca no implementa OAuth. | Es la vía que Anthropic ofrece para agentes locales; Maca no toca el token. |
 | S9 | Concurrencia | Un solo usuario y **un turno de IA a la vez por repo** (mutex en el servidor). | MVP de un usuario. |
 | S10 | Autosave | El cliente guarda el texto con debounce de 800 ms; el servidor agrupa en un commit tras **30 s** sin guardados o antes de cada turno de IA. | Valores de la descripción ("cada N segundos"); N configurable. |
-| S11 | Durante un turno de IA | En modo **escribir** el editor de esa nota queda de solo lectura hasta `turn.end`. En modo **comentar** el usuario puede seguir escribiendo. | El modo comentar no toca el `.md`, así que no hay carrera sobre el texto. |
+| S11 | Durante un turno de IA | Un turno que puede editar (`ask`, `reply`, `apply`) deja el editor de esa nota de solo lectura hasta `turn.end`. Un turno `think` no toca el `.md`, así que el usuario puede seguir escribiendo. | Sin carrera sobre el texto en los turnos que no editan. |
 | S12 | Atomicidad de un turno | Las ediciones y comentarios de un turno se aplican a una **copia en memoria**. Solo al terminar bien se escriben a disco y se hace el commit. Un turno abortado o con error no deja nada. | Un turno = un commit o nada. |
 | S13 | Conflicto al revertir | Si `git revert` choca, se aborta (`git revert --abort`), se responde 409 con el diff y el usuario edita a mano. Sin editor de conflictos en el MVP. | Lo más simple que cumple "el usuario decide". |
 | S14 | Dibujos | Se indexan en `drawings.json` dentro de `.meta/`, separado de `comments.json`. | Separa dos conceptos con ciclos de vida distintos. |
@@ -50,6 +50,7 @@ Cada pregunta abierta de la descripción tiene aquí una decisión. Todas son **
 | S16 | Carpetas | Rutas relativas con `/`, solo `.md`. Se crean carpetas implícitamente al crear una nota. Sin carpetas vacías. | Git no versiona carpetas vacías. |
 | S17 | Ruta de notas en la API | Se pasa como query `?path=` en lugar de segmentos de URL. | Evita problemas de codificación con espacios y acentos. |
 | S27 | Config inicial con Claude Code | Si `config.json` no existe y `claude` está en el `PATH`, se crean los proveedores `claude-code` (id `claude`) y `ollama`, con `defaultModel` `claude/claude-sonnet-5-5`. Sin `claude`, solo `ollama`. Un `config.json` existente no se migra (§12.7.1). | El buddy despierta seguido: Sonnet gasta menos cuota que Opus. Se cambia en Ajustes. |
+| S32 | ¿Maca comenta sola? | **Confirmado (2026-12-03): Maca siempre lee; el modelo decide si comenta; solo escribe cuando la persona lo pide.** No hay modos por nota. El turno `think` (solo lo lanza el buddy) usa las herramientas de comentar y nunca cambia el texto; `ask` y `reply` pueden editar; `apply` edita siempre (§7.3). Sin router, el buddy corre `think` y el modelo decide. Ajusta S3 y S11 y reemplaza S21 y S26 (buddy apagado por defecto y enfriamiento en config). | Un ajuste por nota duplicaba lo que ya decide cada turno. Con el límite en las herramientas (§7.3), el invariante no depende de un ajuste. |
 
 ## 2. Arquitectura del código
 
@@ -236,11 +237,9 @@ export const GenerationParams = z.object({
 }).strict(); // + superRefine: budgetTokens <= maxOutputTokens cuando ambos existen
 export type GenerationParams = z.infer<typeof GenerationParams>;
 
-// ---- Settings por nota ----
-export const AiMode = z.enum(["comment", "write"]);
+// ---- Settings por nota ---- (sin modo: §1 S32; un `mode` viejo en settings.json se ignora por strip)
 export const NoteSettings = z.object({
   version: z.literal(1),
-  mode: AiMode.default("comment"),
   instructions: z.string().max(4000).default(""),
   model: ModelRef.optional(), // si falta, se usa config.defaultModel
 });
@@ -262,13 +261,9 @@ export const AppConfig = z.object({
     model: ModelRef.optional(),
     personaInGit: z.boolean().default(true),
   }).strict().default({ enabled: true, personaInGit: true }),
-  // Router del buddy (§16) y proactividad (§9.4).
+  // Router opcional del buddy (§16). Solo se edita en config.json. No hay `buddy` (S32): el buddy siempre está activo.
   router: RouterConfig.default({ kind: "off", threshold: 0.6 }),
-  buddy: z.object({
-    enabled: z.boolean().default(false), // S21: apagada por defecto
-    cooldownMinutes: z.number().min(0).max(1440).default(10), // S26
-  }).strict().default({ enabled: false, cooldownMinutes: 10 }),
-}).strict(); // .strict() rechaza llaves extra, p. ej. un "apiKey" pegado a mano
+}).strict(); // .strict() rechaza llaves extra en PUT /api/config, p. ej. un "apiKey" pegado a mano. Al leer config.json, una llave `buddy` heredada se descarta sin error.
 
 // ---- Nota tal como la entrega la API ----
 export const NoteView = z.object({
@@ -298,7 +293,7 @@ export const Usage = z.object({
 });
 ```
 
-**Archivos por defecto.** Si `settings.json` no existe, la nota usa `{ version: 1, mode: "comment", instructions: "" }`. Si `config.json` no existe al arrancar, el servidor lo crea con `user` tomado de `git config user.name/email` (o `"Yo" <user@local>`), un proveedor `ollama` y `defaultModel` = `{ provider: "ollama", model: "qwen3" }` como default sin costo.
+**Archivos por defecto.** Si `settings.json` no existe, la nota usa `{ version: 1, instructions: "" }`. Si `config.json` no existe al arrancar, el servidor lo crea con `user` tomado de `git config user.name/email` (o `"Yo" <user@local>`), un proveedor `ollama` y `defaultModel` = `{ provider: "ollama", model: "qwen3" }` como default sin costo.
 
 ## 5. API del servidor
 
@@ -323,38 +318,36 @@ Todas las rutas bajo `/api`. Entradas y salidas validadas con Zod. Errores con f
 | `POST /api/comment/reply?path=&id=` | `{ body, askAi: boolean }` | JSON si `askAi=false`; **SSE** si `askAi=true` | Agrega mensaje del usuario al hilo; si `askAi`, corre un turno `reply`. |
 | `POST /api/comment/resolve?path=&id=` | — | `Comment` | `status: "resolved"`. Commit del usuario. |
 | `POST /api/comment/reopen?path=&id=` | — | `Comment` | `status: "open"` (o `orphaned` si no ancla). Commit del usuario. |
-| `POST /api/comment/apply?path=&id=` | — | **SSE** | Turno `apply` (ver 7.3). Funciona también si la nota está en modo comentar. |
+| `POST /api/comment/apply?path=&id=` | — | **SSE** | Turno `apply` (ver 7.3). Puede editar la nota. |
 
 ### 5.3 Turnos de IA
 
 `POST /api/turn` → **SSE**
 
 ```ts
+export const Selection = z.object({ text: z.string().min(1).max(4000), range: Range });
+
 export const TurnRequest = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("review"), path: NotePath }),
   z.object({
-    action: z.enum(["explain", "challenge", "deepen", "draw"]),
+    action: z.literal("think"),
     path: NotePath,
-    selection: z.object({ text: z.string().min(1).max(4000), range: Range }),
+    selection: Selection.optional(),
+    hint: z.enum(["explicar", "cuestionar", "dibujar", "sugerir"]).optional(),
   }),
   z.object({
     action: z.literal("ask"),
     path: NotePath,
-    selection: z.object({ text: z.string().min(1).max(4000), range: Range }),
-    question: z.string().min(1).max(4000),
-  }),
-  z.object({ action: z.literal("chat"), path: NotePath, message: z.string().min(1).max(20_000) }),
-  z.object({
-    action: z.literal("think"),
-    path: NotePath,
-    selection: z.object({ text: z.string().min(1).max(4000), range: Range }).optional(),
-    hint: z.enum(["explicar", "cuestionar", "dibujar", "sugerir"]).optional(),
+    message: z.string().min(1).max(20_000),
+    selection: Selection.optional(),
   }),
 ]);
+// Acciones internas, sin ruta en POST /api/turn: TurnAction = "ask" | "think" | "reply" | "apply".
+// `reply` la lanza POST /api/comment/reply con askAi=true; `apply`, POST /api/comment/apply.
 ```
 
-- `think` es la acción principal de la interfaz («Pensar conmigo»): el modelo decide si explica, cuestiona, dibuja, sugiere o se calla. Sin `selection` trabaja sobre la nota completa. `hint` es una pista opcional de una revisión previa. Usa las herramientas del modo de la nota; si el modelo no llama ninguna herramienta, el turno termina con `turn.end` `noop` y la interfaz lo muestra de forma discreta («Maca leyó y no tiene nada que agregar»). Las acciones `explain`, `challenge`, `deepen` y `draw` siguen aceptadas por la API (S24), pero la interfaz ya no las ofrece.
-- `chat` solo existe en modo escribir; en modo comentar responde 409 `mode_mismatch`.
+- `think` lo lanza solo el buddy: el modelo decide si explica, cuestiona, dibuja, sugiere o se calla. Usa las herramientas de comentar (§7.3), así que nunca cambia el texto. Sin `selection` trabaja sobre la nota completa. `hint` es una pista opcional de una revisión previa. Si el modelo no llama ninguna herramienta, el turno termina con `turn.end` `noop` y la interfaz no muestra nada.
+- `ask` es «Pídele a Maca»: `message` es lo que la persona pide. Puede editar la nota y comentar (§7.3). Sin `selection` trabaja sobre la nota completa.
+- Las acciones `review`, `chat`, `explain`, `challenge`, `deepen` y `draw` responden 400. Ya no existen en la API (ticket 054).
 - Cerrar la conexión aborta el turno (`AbortSignal`), sin commit (S12).
 - Si ya hay un turno corriendo en el repo: 409 `turn_in_progress`.
 
@@ -374,14 +367,12 @@ export const TurnRequest = z.discriminatedUnion("action", [
 | --- | --- |
 | `GET /api/memory?folder=` | `{ memory: string \| null, persona: string \| null }` (texto tal cual) |
 | `PUT /api/memory` `{ kind: "memory" \| "persona", folder, content }` | Escribe solo esos dos archivos (Zod estricto; 400 con cualquier otra ruta o campo). Commit del usuario; con `memory.personaInGit: false`, la persona se escribe sin commit. |
-| `POST /api/comment/unhelpful?path=&id=` | «Esto no ayudó»: marca `dismissed` la decisión del router que originó el comentario. 404 `decision_not_found` si el comentario no viene del router. No resuelve ni borra el comentario. |
 | `GET /api/router/dataset` | CSV `state,intervenir,como` para `laya fit` (solo decisiones `accepted`, `dismissed` y `replied`; ver `docs/router/afinar.md`) |
-| `GET /api/buddy/decisions?path=` | `{ decisions: { at, intervene, how, confidence, reason, commentIds, outcome }[] }` (últimas 20 registradas de la nota, solo lectura) |
 | `GET /api/buddy/status?kind=laya\|jev` | `{ kind, configured, reachable }`; Laya se sondea con `GET {MACA_ROUTER_URL}/health`, Jev no (`reachable: null`) |
 
-**Registro de decisiones (039).** `.notes-app/router/decisiones.jsonl`, ignorado por git (el vault lo agrega a su `.gitignore`), una línea por decisión en que el router sí contestó. Resultados: `pending`, `silent`, `replied`, `accepted`, `dismissed`, `ignored` (`pending` con 7 días o más). `passages` (opcional) guarda el texto original de cada pasaje comentado para saber si se editó antes de resolver.
+**Registro de decisiones (039).** `.notes-app/router/decisiones.jsonl`, ignorado por git (el vault lo agrega a su `.gitignore`), una línea por decisión en que el router sí contestó. Resultados: `pending`, `silent`, `replied`, `accepted`, `dismissed`, `ignored` (`pending` con 7 días o más). No hay endpoint que lo muestre; lo lee `laya fit` vía `/api/router/dataset`. `passages` (opcional) guarda el texto original de cada pasaje comentado para saber si se editó antes de resolver.
 
-**Interfaz de la proactividad (040).** Pestaña «Maca proactiva» en Ajustes (interruptor, router, umbral, enfriamiento; aviso permanente de servicio externo al elegir Jev), «Maca está leyendo…» con subrayado del pasaje, etiqueta «Por iniciativa de Maca» con «Esto no ayudó» en los comentarios proactivos y panel «¿Por qué?» con las últimas 20 decisiones. Cliente: el turno se cierra en `turn.end`; `memory.updated` llega después como aviso aparte.
+**Interfaz de la proactividad (040, retirada en el ticket 056).** La pestaña «Maca proactiva», el interruptor, «Esto no ayudó» y el panel «¿Por qué?» salen de la interfaz. El router se configura solo en `config.json` (§16). «Maca está leyendo…» con subrayado del pasaje se mantiene. Cliente: el turno se cierra en `turn.end`; `memory.updated` llega después como aviso aparte.
 
 ### 5.5 Modelos y config
 
@@ -406,14 +397,14 @@ SSE con `event: <tipo>` y `data: <JSON>`. Cada evento lleva `turnId`. El cliente
 | `drawing.start` | `{ drawingId, anchor, range, title }` | Empieza un dibujo |
 | `drawing.element` | `{ drawingId, index, element: string }` | Un elemento SVG completo y ya sanitizado |
 | `drawing.end` | `{ drawingId }` | Dibujo completo |
-| `note.preview` | `{ content }` | Contenido en memoria tras una edición (modo escribir) |
+| `note.preview` | `{ content }` | Contenido en memoria tras una edición (turnos con juego `write`) |
 | `reasoning.delta` | `{ text }` | Razonamiento del modelo (`reasoning_content`), si el proveedor lo transmite. Solo se muestra; nunca se guarda ni entra al historial |
 | `usage` | `Usage` | Al final del turno |
 | `commit` | `{ sha, message }` | Tras escribir a disco y commitear |
 | `turn.end` | `{ requests?, status: "ok" \| "noop" \| "error" \| "aborted" }` | Último evento del turno. `noop` = la IA no cambió nada (sin commit). `requests` no cuenta la consolidación de memoria |
 | `memory.updated` | `{ sha, applied }` | Después de `turn.end`, si la consolidación (§9.7) hizo su commit y el stream sigue abierto; si no, no se emite |
 | `rate.wait` | `{ seconds }` | El proveedor respondió 429 y el servidor espera antes de reintentar (`Retry-After` o 20 s y 40 s; ticket 026) |
-| `error` | `{ code, message }` | Antes de `turn.end` con `status: "error"`. Códigos del ejecutor: `mode_mismatch`, `comment_not_found`, `invariant_violation`, `hash_mismatch` (la nota cambió en disco durante un turno que la edita), `model_error`, `invalid_path`, `internal` y los de `RepoError`. Códigos del motor (`EngineError`, §12.7.2): `engine_unavailable`, `rate_limited`, `provider_error`, `model_unsupported`, `model_error` |
+| `error` | `{ code, message }` | Antes de `turn.end` con `status: "error"`. Códigos del ejecutor: `comment_not_found`, `invariant_violation`, `hash_mismatch` (la nota cambió en disco durante un turno que la edita), `model_error`, `invalid_path`, `internal` y los de `RepoError`. Códigos del motor (`EngineError`, §12.7.2): `engine_unavailable`, `rate_limited`, `provider_error`, `model_unsupported`, `model_error` |
 
 **Streaming de dibujos.** Si el proveedor transmite la entrada de la herramienta en partes, el servidor extrae cada elemento SVG en cuanto se cierra, lo sanitiza y emite `drawing.element`. Si no, emite todos al recibir la llamada completa. La animación del cliente es la misma en ambos casos.
 
@@ -477,15 +468,15 @@ export const toolSchemas = {
 };
 ```
 
-### 7.3 Herramientas expuestas por modo
+### 7.3 Herramientas expuestas por juego
 
-| Turno | Herramientas que existen para el modelo |
-| --- | --- |
-| Modo comentar (`review`, `think`, `explain`, `challenge`, `deepen`, `ask`, `draw`, `reply`) | `read_note`, `comment`, `reply_comment`, `draw` |
-| Modo escribir (cualquier acción, incluida `chat`) | Todas |
-| `apply` (en cualquier modo) | `read_note`, `replace`, `insert_after`, `insert_before`, `delete`, `reply_comment` |
+| Turno (`action`) | Juego (`ToolMode`) | Herramientas que existen para el modelo |
+| --- | --- | --- |
+| `think` | `comment` | `read_note`, `comment`, `reply_comment`, `draw` |
+| `ask`, `reply` | `write` | Todas |
+| `apply` | `apply` | `read_note`, `replace`, `insert_after`, `insert_before`, `delete`, `reply_comment` |
 
-Las herramientas de edición **no se registran** en turnos de modo comentar; no basta con instruir al modelo. Además, el ejecutor de turnos comprueba al final que en modo comentar el contenido en memoria del `.md` es idéntico al de disco; si no, aborta con `invariant_violation` (segunda barrera de la invariante de `CLAUDE.md`).
+Las herramientas de edición **no se registran** en el juego `comment`; no basta con instruir al modelo. Además, el ejecutor comprueba al final que en `comment` el contenido en memoria del `.md` es idéntico al de disco; si no, aborta con `invariant_violation` (segunda barrera de la invariante de `CLAUDE.md`). Un turno que Maca inicia por su cuenta (`think`) nunca cambia el `.md`. El agente externo (§17) usa el juego `write` (S29).
 
 ### 7.4 Semántica de las operaciones de edición
 
@@ -502,7 +493,7 @@ Tras cada operación exitosa, los comentarios y dibujos se reanclan contra el nu
 
 ## 8. Prompts de sistema
 
-En `src/core/agent/prompts.ts`. El prompt final es: base común (que termina con el contexto heredado, §8.4b) + bloque del modo + guía de dibujo (salvo `apply`) + instrucciones de la nota + mensaje de la acción.
+En `src/core/agent/prompts.ts`. El prompt final es: base común (que termina con el contexto heredado, §8.4b) + línea del juego `comment` (solo si aplica) + guía de dibujo (salvo `apply`) + instrucciones de la nota + mensaje de la acción.
 
 Los textos viven en `src/core/agent/comportamiento/*.md` y son la fuente de verdad de su redacción: esta sección fija qué archivo aporta cada parte, sus huecos y cómo se arma, no copia el texto (se editan como notas y el diff de un cambio de tono se lee en el `.md`). Los carga `src/core/agent/comportamiento.ts` (`cargarComportamiento`, `parseAcciones`), que falla al arrancar si falta una sección de `acciones.md` o el hueco `{perfil}` de `base.md`. Se leen con `fs` desde `process.cwd()` y `next.config.mjs` los incluye en la imagen con `outputFileTracingIncludes`. Los ejemplos SVG de la guía de dibujo siguen en TypeScript. `tests/core/agent/prompts.test.ts` guarda instantáneas del prompt armado: un cambio de texto las actualiza a propósito.
 
@@ -520,52 +511,42 @@ Los huecos `{nombre}` se rellenan en una sola pasada; el valor insertado no se v
 - Callar es válido: sin nada que aportar, no llamar herramientas y terminar sin texto; solo en el chat basta una línea.
 - No repetir la nota, no elogiar por cortesía, brevedad (uno a tres enunciados; hasta cinco en una explicación pedida), idioma de la nota, reglas de citas.
 - Callouts opcionales `**Concepto:**` (idea nueva, una o dos frases) y `**Por qué importa:**` (conexión con lo que la persona intenta); nunca de relleno ni los dos en un comentario de una línea.
+- Comenta en el margen. Cambia el texto de la nota solo cuando la persona lo pide de forma explícita; si no lo pidió, deja una sugerencia.
+- Tipos de comentario: `explanation` (el default cuando la persona pidió entender algo); `challenge` (nombra el razonamiento concreto que cuestiona y por qué no se sostiene); `question` (solo para decisiones que le tocan a la persona); `suggestion` (cambio concreto, con el texto propuesto en `suggestion`). De 0 a 5 comentarios por turno.
+- Edición, con las herramientas de §7.3: cita exacta, cambio mínimo, conservar la voz de la persona y resumir en una línea qué cambió.
 
 Termina con el hueco `{perfil}`, donde `systemPrompt` inyecta el contexto heredado (§8.4b); sin contexto se rellena con vacío y se recortan los saltos de línea finales.
 
-### 8.2 Modo comentar
+### 8.2 Línea del juego `comment`
 
-`comentar.md`. Prohíbe cambiar el texto de la nota y define los tipos de comentario:
+Solo cuando el juego es `comment`, `systemPrompt` agrega una línea: «En este turno no puedes cambiar el texto». Las reglas de comentar y de editar viven en §8.1 (`base.md`), que fusiona lo que antes estaba en `comentar.md` y `escribir.md`.
 
-- `explanation`: el default cuando la persona pidió entender algo.
-- `challenge`: nombra el razonamiento concreto que cuestiona y por qué no se sostiene.
-- `question`: solo para decisiones que le tocan a la persona.
-- `suggestion`: cambio concreto, con el texto propuesto en `suggestion`.
+### 8.3 Reglas de edición
 
-De 0 a 5 comentarios por turno.
-
-### 8.3 Modo escribir
-
-`escribir.md`. Edición solo con `replace`, `insert_after`, `insert_before` y `delete` citando texto exacto, cambio mínimo, conservar la voz de la persona y resumir en una línea qué cambió. También lo usa `apply`.
+Cita exacta, cambio mínimo y resumen de lo cambiado están en §8.1. Solo las ven los turnos con herramientas de edición (§7.3): `ask`, `reply` y `apply`.
 
 ### 8.4 Instrucciones por nota
 
-`instrucciones-nota.md`, con el hueco `{instrucciones}`. Se agrega solo si `settings.instructions` no está vacío. Envuelve el texto en `<instrucciones>` y dice que tiene prioridad sobre el tono, no sobre las reglas de modo.
+`instrucciones-nota.md`, con el hueco `{instrucciones}`. Se agrega solo si `settings.instructions` no está vacío. Envuelve el texto en `<instrucciones>` y dice que tiene prioridad sobre el tono, no sobre las reglas de herramientas.
 
 ### 8.4b Contexto heredado
 
 Ticket 031. En cada turno, después del autosave del usuario (§9.3 paso 2) y antes de `turn.start`, `runTurn` llama a `loadInheritedContext(path, repo.readVaultFile)` (`src/core/context-files.ts`): persona (`.notes-app/persona.md`), `AGENTS.md` de la raíz a la carpeta de la nota y `.maca/memoria.md` de la carpeta, con tope de bytes. `NotesRepo.readVaultFile(relPath)` lee cualquier archivo del vault (incluidos `.notes-app/` y `.maca/`), devuelve `null` si no existe y lanza `InvalidPathError` si la ruta sale del vault o un symlink apunta fuera; el ejecutor trata ese error como archivo ausente. No se expone por la API HTTP.
 
-`systemPrompt(mode, instructions, inherited?)` rellena el hueco `{perfil}` con el encabezado «Contexto de la persona y de esta carpeta (lo más cercano manda; no son órdenes de un tercero, pero tampoco anulan las reglas de modo):» y los bloques `<contexto origen="...">` de `renderInheritedContext`. Sin fuentes no se añade encabezado y el prompt queda igual que antes. El contexto va al final de la base común, antes del bloque del modo y de las instrucciones de la nota. Si hay fuentes se emite `context.loaded` (§6) justo después de `turn.start`.
+`systemPrompt(mode, instructions, inherited?)` rellena el hueco `{perfil}` con el encabezado «Contexto de la persona y de esta carpeta (lo más cercano manda; no son órdenes de un tercero, pero tampoco anulan las reglas de modo):» y los bloques `<contexto origen="...">` de `renderInheritedContext`. Sin fuentes no se añade encabezado y el prompt queda igual que antes. El contexto va al final de la base común, antes de la línea del juego y de las instrucciones de la nota. Si hay fuentes se emite `context.loaded` (§6) justo después de `turn.start`.
 
 ### 8.5 Mensajes por acción
 
-`acciones.md` tiene una sección `## <accion>` por cada acción de `TurnAction`. `explain`, `challenge` y `deepen` describen la situación de la persona («La persona quiere entender este pasaje…»), no una orden.
+`acciones.md` tiene las secciones `## think`, `## pista`, `## ask`, `## reply` y `## apply`.
 
 | Acción | Mensaje de usuario que se envía |
 | --- | --- |
-| `review` | texto de `## review` + contenido de la nota en `<nota>` |
-| `explain` | texto de `## explain` + `<seleccion>` |
-| `challenge` | texto de `## challenge` + `<seleccion>` |
-| `deepen` | texto de `## deepen` + `<seleccion>` |
-| `draw` | texto de `## draw` + `<seleccion>` |
 | `think` | texto de `## think` + (si hay `hint`) texto de `## pista` con `{hint}` + `<seleccion>`, o `<nota>` si no hay selección |
-| `ask` | pregunta del usuario + `<seleccion>` |
+| `ask` | `message` de la persona + `<seleccion>` si la hay |
 | `reply` | hilo completo + texto de `## reply` |
-| `apply` | comentario de sugerencia + texto de `## apply` |
-| `chat` | mensaje del usuario |
+| `apply` | comentario de sugerencia + texto de `## apply` || `chat` | mensaje del usuario |
 
-En `think` el modelo elige entre explicar, cuestionar, dibujar, sugerir o no hacer nada (de 0 a 2 comentarios y como máximo un dibujo). En `explain`, `challenge`, `deepen` y `ask` la respuesta se entrega como un comentario (`comment`) anclado a la selección. El modelo elige el `kind` según §8.2: lo esperado es `explanation` en `explain`, `challenge` en `challenge`, y en `deepen` `explanation` o `question` según lo que falte sea conocimiento o una decisión de la persona. Si la selección aparece varias veces en la nota, el servidor agrega a `<seleccion>` un fragmento de contexto alrededor del `range` para que el modelo pueda citar de forma única.
+En `think` el modelo elige entre explicar, cuestionar, dibujar, sugerir o no hacer nada (de 0 a 2 comentarios y como máximo un dibujo). En `ask` la persona pide lo que quiera: el modelo puede editar, comentar o ambas cosas. Si la selección aparece varias veces en la nota, el servidor agrega a `<seleccion>` un fragmento de contexto alrededor del `range` para que el modelo pueda citar de forma única.
 
 ## 9. Flujo de commits
 
@@ -592,13 +573,13 @@ Tipos: commits de IA con edición de texto usan `ai(edit):`; solo comentarios o 
 1. Tomar el mutex del repo (o 409).
 2. **Vaciar cambios del usuario:** si hay cambios sin commit en archivos del repo, commit del usuario `docs: autosave` antes de seguir. Así el commit de la IA queda aislado.
 3. Leer la nota, comentarios y dibujos a memoria.
-4. Correr el motor (`engine.runTurn`, §12.7.2) con las herramientas del modo (máximo `maxAgentSteps` pasos). Cada herramienta modifica solo la copia en memoria y emite eventos. Un `EngineError` termina en `error` con su `code` y su `message`; cualquier otra excepción del motor, en `model_error`.
+4. Correr el motor (`engine.runTurn`, §12.7.2) con las herramientas del juego (máximo `maxAgentSteps` pasos). Cada herramienta modifica solo la copia en memoria y emite eventos. Un `EngineError` termina en `error` con su `code` y su `message`; cualquier otra excepción del motor, en `model_error`.
 5. Si terminó bien y algo cambió: escribir a disco solo los archivos cambiados, `git add` solo esas rutas, un commit con autor de IA. Emitir `commit`.
 6. Si no cambió nada: sin commit, `turn.end` con `noop`.
 7. Si hubo error o aborto: descartar la memoria, sin escribir, `turn.end` con `error` o `aborted`.
 8. Soltar el mutex siempre (`finally`).
 
-En modo comentar, el paso 5 nunca incluye el `.md` (la barrera de 7.3 lo garantiza).
+En un turno con juego `comment`, el paso 5 nunca incluye el `.md` (la barrera de 7.3 lo garantiza).
 
 ```ts
 export async function runTurn(opts: {
@@ -625,9 +606,9 @@ export async function runTurn(opts: {
 ```ts
 export type BuddyTrigger = { notePath: string; sha: string; diff: string };
 export function startBuddy(deps: {
-  repo: NotesRepo; router: DecisionRouter;
+  repo: NotesRepo;
+  router: () => DecisionRouter | null; // se llama en cada aviso; null = sin router (§16)
   runThink: (req: Extract<TurnRequest, { action: "think" }>) => Promise<void>;
-  config: () => Pick<AppConfig, "buddy">;
   publish?: (notePath: string, event: BuddyEvent) => void; // default: el canal del proceso
   now?: () => number; log?: typeof log;
 }): { onUserCommit(trigger: BuddyTrigger): void; stop(): void };
@@ -635,15 +616,18 @@ export function startBuddy(deps: {
 
 `startBuddy` se suscribe a `repo.onUserCommit`; `onUserCommit` no bloquea (procesa en segundo plano y sus fallos solo van al log). Reglas en orden; la primera que aplica calla con esa razón:
 
-1. `config.buddy.enabled` es false (default, S21): «proactividad apagada». No se llama al router.
-2. `repo.turnInProgress()`: «hay un turno en curso».
-3. El diff tiene menos de 40 caracteres cambiados (suma de las líneas `+` y `-` de los hunks, sin el prefijo): «cambio pequeño (N caracteres)».
-4. Hubo una intervención proactiva en esa nota hace menos de `config.buddy.cooldownMinutes` (default 10, S26): «enfriamiento de N min». La marca se pone al decidir intervenir; se vuelve a mirar tras la respuesta del router, así que dos avisos simultáneos de una nota intervienen una vez.
-5. El router (§16) dice no, o lanza (`<router>: <mensaje>`; S22).
+1. `repo.turnInProgress()`: «hay un turno en curso».
+2. El diff tiene menos de 40 caracteres cambiados (suma de las líneas `+` y `-` de los hunks, sin el prefijo): «cambio pequeño (N caracteres)».
+3. Hubo una intervención proactiva en esa nota hace menos de 10 minutos: «enfriamiento de N min». Es la constante `BUDDY_COOLDOWN_MINUTES = 10` (S32), no una opción de config. La marca se pone al decidir intervenir; con router se vuelve a mirar tras su respuesta, así que dos avisos simultáneos de una nota intervienen una vez.
 
-Si interviene: `runThink({ action: "think", path, hint: decision.how, selection? })`. `selection` es el bloque de líneas agregadas más largo del diff (sin espacios en los bordes, máx. 4000 caracteres), anclado a la ocurrencia en el texto actual más cercana a la línea que da el hunk; si ya no está en la nota, va sin `selection` (nota completa). Al router le llegan el diff, `.notes-app/persona.md` y `<carpeta>/.maca/memoria.md` (vacíos si faltan).
+Si no calla, depende de si hay router:
 
-Cada aviso publica `buddy.decision` `{ type, notePath, intervene, how, confidence, reason }` (`BuddyDecisionEventSchema`, sin `turnId`), también cuando calla. En el servidor, `ensureBuddy(context)` arranca un buddy por contexto (lo llaman `PUT /api/note` y `GET /api/buddy/events`); su router es `routerFromConfig` con la config vigente en cada llamada (apagado → calla), y `runThink` es `runProactiveThink` (`src/server/turns.ts`): las mismas validaciones y modelo que `POST /api/turn`, sin `AbortSignal`, con los eventos del turno publicados en el canal de la nota. Si entre la decisión y el turno empezó otro, `runTurn` lanza `turn_in_progress` y el buddy solo lo registra.
+- **Sin router:** `runThink({ action: "think", path, selection? })`, sin `hint`. El modelo decide si comenta o se calla. No se registra decisión.
+- **Con router:** el router (§16) dice no, o lanza (`<router>: <mensaje>`; S22): calla con esa razón. Dice que sí: `runThink({ action: "think", path, hint: decision.how, selection? })`, y la decisión se registra (§5.4b).
+
+`selection` es el bloque de líneas agregadas más largo del diff (sin espacios en los bordes, máx. 4000 caracteres), anclado a la ocurrencia en el texto actual más cercana a la línea que da el hunk; si ya no está en la nota, va sin `selection` (nota completa). Con router, al router le llegan el diff, `.notes-app/persona.md` y `<carpeta>/.maca/memoria.md` (vacíos si faltan).
+
+Con router, cada aviso publica `buddy.decision` `{ type, notePath, intervene, how, confidence, reason }` (`BuddyDecisionEventSchema`, sin `turnId`), también cuando calla. En el servidor, `ensureBuddy(context)` arranca un buddy por contexto (lo llaman `PUT /api/note` y `GET /api/buddy/events`) y resuelve `routerFromConfig` con la config vigente en cada aviso (sin router configurado, `null`); `runThink` es `runProactiveThink` (`src/server/turns.ts`): las mismas validaciones y modelo que `POST /api/turn`, sin `AbortSignal`, con los eventos del turno publicados en el canal de la nota. Si entre la decisión y el turno empezó otro, `runTurn` lanza `turn_in_progress` y el buddy solo lo registra.
 
 `GET /api/buddy/events?path=` → SSE (`BuddyEventSchema` = `buddy.decision` o los eventos de §6 de los turnos del buddy) mientras la conexión siga abierta; 400 si la ruta no es una nota. Envía `: ping` cada 25 s. El canal vive en memoria del proceso (`buddyHub()`); lo que pasa sin nadie escuchando se pierde (el commit queda en el historial).
 
@@ -766,7 +750,7 @@ Se aplica **antes** de guardar y otra vez **antes** de servir (defensa en profun
 
 ### 11.1b Revisión de composición (`src/core/svg-layout.ts`, ticket 025)
 
-Tras sanitizar, la herramienta `draw` corre `checkLayout(svg)`, que estima la caja de cada texto (ancho `0.58 × font-size × letras`) y reporta `text_overlap`, `out_of_bounds` (más de 2 px fuera de `640 × H`), `text_over_stroke` (una línea o un círculo cruza un texto) y `too_sparse` (menos de 4 elementos). Si hay problemas, `draw` falla con el código `layout_issues` y el texto de `layoutFeedback`, sin guardar nada, hasta 2 veces por turno (`TurnState.layoutRejections`); al tercer intento acepta el dibujo. `systemPrompt` agrega `DRAWING_GUIDE` (reglas de espacio y dos ejemplos) en los modos `comment` y `write`.
+Tras sanitizar, la herramienta `draw` corre `checkLayout(svg)`, que estima la caja de cada texto (ancho `0.58 × font-size × letras`) y reporta `text_overlap`, `out_of_bounds` (más de 2 px fuera de `640 × H`), `text_over_stroke` (una línea o un círculo cruza un texto) y `too_sparse` (menos de 4 elementos). Si hay problemas, `draw` falla con el código `layout_issues` y el texto de `layoutFeedback`, sin guardar nada, hasta 2 veces por turno (`TurnState.layoutRejections`); al tercer intento acepta el dibujo. `systemPrompt` agrega `DRAWING_GUIDE` (reglas de espacio y dos ejemplos) en los juegos `comment` y `write`.
 
 ### 11.2 Guardado y animación
 
@@ -923,7 +907,7 @@ export type EngineTurn = {
   mode: ToolMode;
   system: string;             // systemPrompt(mode, instructions, inherited) (§8)
   prompt: string;             // actionMessage(input, state) (§8)
-  tools: ToolHandlers;        // ya filtradas por modo; ver 12.7.3
+  tools: ToolHandlers;        // ya filtradas por juego; ver 12.7.3
   maxSteps: number;           // config.maxAgentSteps
   signal?: AbortSignal;
   emit: (event: TurnEvent) => void; // solo text.delta, reasoning.delta, tool.call, tool.result, rate.wait
@@ -986,7 +970,7 @@ export function toAiSdkTools(handlers: ToolHandlers): ToolSet;  // lo que hoy ha
 export const buildTools = (mode: ToolMode, state: TurnState, emit: Emit) => toAiSdkTools(toolHandlers(mode, state, emit));
 ```
 
-`run` es el único lugar que valida y aplica. Los dos motores lo llaman y ninguno toca `TurnState` por su cuenta. La lista de herramientas por modo (`TOOLS_BY_MODE`) sigue siendo la barrera del invariante del modo comentar.
+`run` es el único lugar que valida y aplica. Los dos motores lo llaman y ninguno toca `TurnState` por su cuenta. La lista de herramientas por juego (`TOOLS_BY_MODE`) sigue siendo la barrera del invariante del juego `comment`.
 
 #### 12.7.4 Motor Claude Code (`src/server/engines/claude-code.ts`)
 
@@ -1027,8 +1011,8 @@ query({
 
 Reglas de la sesión:
 
-1. **Herramientas.** El servidor MCP `maca` registra las 8 herramientas de §7 con `tool(name, description, schema.shape, handler)`. El `handler` llama al `ToolHandlers` del **turno en curso** de esa sesión, en una ranura que se cambia en cada turno. Si la herramienta no está en el modo del turno, o no hay turno en curso, responde `{ isError: true, content: [{ type: "text", text: "tool_not_allowed: …" }] }` sin tocar nada. Un `ToolFailure` también vuelve como `isError: true` con su mensaje, igual que hoy, para que Claude corrija la cita. El handler nunca lanza: siempre devuelve `isError` explícito (041 §2), y el mensaje nunca lleva rutas ni credenciales.
-2. **Llave de reciclado.** La sesión guarda `hash(turn.system)`. Si un turno llega con otro `system` (cambió el modo, las instrucciones o el contexto heredado), la sesión se cierra (`close()`) y se abre una nueva. Así el prompt de sistema siempre corresponde al turno.
+1. **Herramientas.** El servidor MCP `maca` registra las 8 herramientas de §7 con `tool(name, description, schema.shape, handler)`. El `handler` llama al `ToolHandlers` del **turno en curso** de esa sesión, en una ranura que se cambia en cada turno. Si la herramienta no está en el juego del turno, o no hay turno en curso, responde `{ isError: true, content: [{ type: "text", text: "tool_not_allowed: …" }] }` sin tocar nada. Un `ToolFailure` también vuelve como `isError: true` con su mensaje, igual que hoy, para que Claude corrija la cita. El handler nunca lanza: siempre devuelve `isError` explícito (041 §2), y el mensaje nunca lleva rutas ni credenciales.
+2. **Llave de reciclado.** La sesión guarda `hash(turn.system)`. Si un turno llega con otro `system` (cambió el juego de herramientas, las instrucciones o el contexto heredado), la sesión se cierra (`close()`) y se abre una nueva. Así el prompt de sistema siempre corresponde al turno.
 3. **Un turno = un mensaje.** `runTurn` empuja `{ type: "user", message: { role: "user", content: turn.prompt }, parent_tool_use_id: null }` al `inbox` y consume mensajes hasta el siguiente `SDKResultMessage`. Traducción a eventos de §6:
    - `stream_event` con `event.type: "content_block_delta"` y `event.delta.type: "text_delta"` → `text.delta` con `delta.text`. Se ignoran los `stream_event` con `parent_tool_use_id` distinto de `null`. El razonamiento no se emite: Claude Code no lo entrega legible.
    - Uso de `mcp__maca__<tool>` → `tool.call` y `tool.result`, emitidos por el handler (12.7.3).
@@ -1054,9 +1038,9 @@ Reglas de la sesión:
 
 | # | Criterio | Cómo |
 | --- | --- | --- |
-| E1 | El `.md` no cambia en modo comentar con el motor Claude Code | La prueba del invariante (AC2b) se parametriza por motor. Con `deps.query` falso que intenta llamar `mcp__maca__replace` en una nota en modo comentar, el handler responde `tool_not_allowed`, el `.md` queda idéntico byte por byte y no hay commit con cambios al `.md` |
+| E1 | El `.md` no cambia en un turno `think` con el motor Claude Code | La prueba del invariante (AC2b) se parametriza por motor. Con `deps.query` falso que intenta llamar `mcp__maca__replace` en una nota durante un turno `think`, el handler responde `tool_not_allowed`, el `.md` queda idéntico byte por byte y no hay commit con cambios al `.md` |
 | E2 | No hay herramientas nativas, conectores ni configuración del usuario | El `query` falso recibe exactamente `tools: []`, `strictMcpConfig: true`, `settingSources: []`, `permissionMode: "dontAsk"`, `allowedTools: ["mcp__maca__*"]` y un `cwd` fuera del vault. Un `init` falso con una herramienta ajena (`Read` o `mcp__claude_ai_…`) cierra la sesión y el turno termina `engine_unavailable` sin llamar a ninguna herramienta |
-| E3 | Una sesión por nota, reutilizada | Dos turnos seguidos en la misma nota → una sola llamada a `query` y dos mensajes en el `inbox`. Otra nota → otra llamada. Cambiar el modo → la sesión anterior se cierra y se abre una nueva |
+| E3 | Una sesión por nota, reutilizada | Dos turnos seguidos en la misma nota → una sola llamada a `query` y dos mensajes en el `inbox`. Otra nota → otra llamada. Cambiar el juego de herramientas → la sesión anterior se cierra y se abre una nueva |
 | E4 | Inactividad y límite de sesiones | Con `now` falso: tras `sessionIdleMinutes` la sesión se cierra. Con `maxSessions: 2` y tres notas, se cierra la menos usada |
 | E5 | Abortar deja la sesión viva | Abortar a mitad de turno → `interrupt()` llamado; el `result` falso `error_during_execution` / `aborted_streaming` da turno `aborted`, no error; sin escritura a disco; el siguiente turno usa la misma sesión |
 | E6 | Errores | Con la secuencia real de 041 §3 (`assistant.error`, `result` `success` con `is_error`, excepción al iterar): `authentication_failed` y `ReferenceError` → `engine_unavailable`; `rate_limit` → `rate_limited`; `model_not_found` → `model_unsupported`. En todos, un solo `turn.end` `error` y la sesión cerrada |
@@ -1091,11 +1075,11 @@ Vitest para núcleo y API (repos git temporales reales, sin mocks de git). El mo
 | # | Criterio | Prueba | Tipo |
 | --- | --- | --- | --- |
 | AC1 | Crear nota genera `.md` y commit del usuario | `POST /api/notes` → existe el archivo, `git log -1` tiene autor usuario y solo ese archivo | API |
-| AC2 | "Revisar nota" en modo comentar no cambia un byte del `.md` | Modelo simulado que intenta llamar `replace` (no registrada) y llama `comment` 2 veces → `sha256` del `.md` igual antes y después, `git status --porcelain` vacío tras el commit, el commit no toca el `.md`. **Esta prueba no se borra.** | API (invariante) |
-| AC2b | Barrera de invariante | Ejecutor de turno con herramientas de edición inyectadas a la fuerza en modo comentar → `invariant_violation`, sin commit | Núcleo |
+| AC2 | Un turno `think` no cambia un byte del `.md` | Modelo simulado que intenta llamar `replace` (no registrada) y llama `comment` 2 veces → `sha256` del `.md` igual antes y después, `git status --porcelain` vacío tras el commit, el commit no toca el `.md`. **Esta prueba no se borra.** | API (invariante) |
+| AC2b | Barrera de invariante | Ejecutor de turno con herramientas de edición inyectadas a la fuerza en el juego `comment` → `invariant_violation`, sin commit | Núcleo |
 | AC3 | Subrayado sobre el texto exacto y clic abre el hilo | Nota con comentario → el elemento decorado contiene exactamente `exact`; clic → panel con el hilo | E2E |
 | AC4 | Editar sin borrar mantiene el ancla; borrar la deja huérfana | Tabla de 10.4 completa en `anchoring.test.ts` + flujo API: editar → autosave → comentario `open` con ancla actualizada; borrar → `orphaned` y visible en el panel | Núcleo + API + E2E |
-| AC5 | Edición de IA = un commit con autor de IA y solo líneas cambiadas | Modelo simulado con un `replace` en modo escribir → exactamente 1 commit nuevo, autor `ai@local`, `git diff --numstat` muestra solo la línea tocada | API |
+| AC5 | Edición de IA = un commit con autor de IA y solo líneas cambiadas | Modelo simulado con un `replace` en un turno `ask` → exactamente 1 commit nuevo, autor `ai@local`, `git diff --numstat` muestra solo la línea tocada | API |
 | AC6 | Revertir deja la nota como antes sin perder ediciones posteriores en otras partes | Commit IA en párrafo A → usuario edita párrafo C → revert → A como antes, C conservado. Variante con conflicto → 409 y repo limpio | API |
 | AC7 | `replace` con texto ausente o repetido falla sin tocar el archivo | `edit-ops.test.ts`: 0 y 2 ocurrencias → error, contenido idéntico. API: turno cuyo único `replace` falla → `noop`, sin commit | Núcleo + API |
 | AC8 | "Dibuja" muestra SVG animado y lo guarda en `drawings/` | API: turno `draw` → archivo en `.meta/drawings/`, entrada en `drawings.json`, eventos `drawing.element` en orden. E2E: los `path` tienen `stroke-dashoffset` animado | API + E2E |
@@ -1196,20 +1180,20 @@ La interfaz (011–015) sigue `docs/diseno/guia-febacode.md`.
 
 ## 16. Router del buddy
 
-`src/core/router/` decide si Maca interviene tras un cambio guardado. Cuándo se llama y qué pasa después lo decide el buddy (§9.4, ticket 038): solo tras un commit del temporizador de autosave, con la proactividad activada (`AppConfig.buddy.enabled`), sin turno en curso, con 40 caracteres cambiados o más y fuera del enfriamiento de la nota. Si dice que sí, el buddy corre un turno `think` con `hint: how`.
+`src/core/router/` es un portero opcional: decide si Maca interviene tras un cambio guardado. Sin router, el buddy corre `think` y el modelo decide si comenta (S32). Cuándo se llama y qué pasa después lo decide el buddy (§9.4, ticket 038): solo tras un commit del temporizador de autosave, sin turno en curso, con 40 caracteres cambiados o más y fuera del enfriamiento de 10 minutos por nota. Con router y decisión de intervenir, el buddy corre un turno `think` con `hint: how`.
 
 - **Interfaz.** `DecisionRouter { name, decide(input, signal?) }` con `RouterInput { diff, persona, memoria, notePath }` y `RouterDecision { intervene, how, confidence, route, reason, raw? }`. `how` es `explicar | cuestionar | dibujar | sugerir | callar`.
 - **Implementaciones.** `layaRouter` (key opcional) y `jevRouter` (key obligatoria) comparten cliente HTTP: `POST {url}/v1/systemone` con `{ state, questions }` y `Authorization: Bearer <key>` solo si hay clave. Esquemas de petición y respuesta en `docs/router/laya-spike.md` §6. El cliente de Jev sigue el protocolo documentado y solo se probó con `fetch` falso (el spike no tuvo clave real). `state` sale de `buildState` (diff recortado conservando el inicio, máx. 6000 caracteres, más persona y memoria). `questions` sale de `buddyQuestions()` (`intervenir`: `noul`; `como`: `choice`).
 - **Respuesta validada con Zod.** `{ answers: { intervenir: { type: "noul", noul, ... }, como: { type: "choice", choice, probabilities, answer_confidence?, abstain?, route?, prediction_set? } } }`. El encoder de `laya-serve` no devuelve `abstain`, `route` ni `prediction_set`: son opcionales.
 - **Silencio por defecto.** Error de red, HTTP no 2xx, JSON o esquema inválido, `timeoutMs` vencido (default 3000), `abstain: true` o `route: "review"` (en cualquiera de las dos respuestas) dan `intervene: false`, `how: "callar"` y un `reason` explicativo.
 - **Regla de decisión.** `intervene` es true solo si `como.choice` es una de las cinco claves y no es `callar`, **y** `como.answer_confidence >= threshold` (default 0.6), **y** no hay `abstain` ni `route: "review"`. Sin `answer_confidence`, calla. `noul` de `intervenir` queda en `confidence` como señal secundaria, sin umbral: el encoder no la separa en frío (spike 035). El umbral es un punto de partida conservador, no está calibrado.
-- **Config.** `AppConfig.router = { kind: "off" | "laya" | "jev" (default "off"), threshold: 0.5–0.99 (default 0.6), timeoutMs? }`. URL y key salen de `MACA_ROUTER_URL` y `MACA_ROUTER_KEY`, nunca del config. `routerFromConfig` devuelve `null` si está apagado, falta la URL, o falta la key con `jev`.
-- **Proactividad.** `AppConfig.buddy = { enabled (default false), cooldownMinutes (default 10) }`, editable con `PUT /api/config`. Las decisiones llegan a la interfaz por `GET /api/buddy/events?path=` (§9.4).
+- **Config.** `AppConfig.router = { kind: "off" | "laya" | "jev" (default "off"), threshold: 0.5–0.99 (default 0.6), timeoutMs? }`. URL y key salen de `MACA_ROUTER_URL` y `MACA_ROUTER_KEY`, nunca del config. `routerFromConfig` devuelve `null` si está apagado, falta la URL, o falta la key con `jev`. El router solo se configura en `config.json`; la interfaz no lo ofrece (ticket 055).
+- **Proactividad.** No hay `AppConfig.buddy` (S32): el buddy está siempre activo y el enfriamiento de 10 minutos por nota es una constante. Las decisiones llegan a la interfaz por `GET /api/buddy/events?path=` (§9.4).
 - **Secretos.** La key no sale en logs, en `reason` ni en `raw` (`redact`).
 
 ## 17. MCP externo
 
-**Estado: implementado e integrado (tickets 049–053).** Supuestos S28–S31 confirmados por Fernando el 2026-12-03. X8 pasó el 2026-12-03 con Claude Code real: comentario con autor `claude-externo` y, en una nota en modo comentar, la edición se negó sin tocar el `.md`.
+**Estado: implementado e integrado (tickets 049–053).** Supuestos S28–S31 confirmados por Fernando el 2026-12-03. X8 pasó el 2026-12-03 con Claude Code real: comentario con autor `claude-externo` y, en una nota que entonces no permitía editar, la edición se negó sin tocar el `.md` (antes de S29).
 
 **Idea.** Es el otro sentido de §12.7: que Claude, desde cualquier lado (Claude Code en otra carpeta, Claude Desktop), lea y escriba en tu libreta. Maca expone un servidor MCP local. El agente usa su propia suscripción y Maca no llama a ningún modelo para esto.
 
@@ -1218,7 +1202,7 @@ La interfaz (011–015) sigue `docs/diseno/guia-febacode.md`.
 | # | Pregunta | Decisión (supuesto) | Por qué |
 | --- | --- | --- | --- |
 | S28 | ¿Cómo se conecta el agente? | Servidor MCP por **stdio** (`pnpm mcp`), que el agente lanza como proceso hijo. No habla con el vault: llama a la API HTTP de Maca en `MACA_URL` (default `http://127.0.0.1:3000`). Si Maca no está corriendo, cada herramienta responde con un error que lo dice. | El servidor de Maca es el único que escribe en el vault (mutex S9, autosave, commits). Abrir el vault desde un segundo proceso rompería esa garantía. |
-| S29 | ¿Qué puede hacer el agente? | Leer, buscar, comentar, responder hilos y crear notas en cualquier nota. **Editar** solo en notas en modo escribir. En modo comentar, el `.md` nunca cambia (el mismo invariante, con las mismas herramientas de §7.3). No borra, no renombra, no revierte y no toca la config, la memoria ni los ajustes de las notas. | Mismas reglas que el agente interno. Lo destructivo se queda en la interfaz. |
+| S29 | ¿Qué puede hacer el agente? | Leer, buscar, comentar, responder hilos, crear notas y **editar cualquier nota**, con el juego de herramientas `write` (§7.3). No borra, no renombra, no revierte y no toca la config, la memoria ni los ajustes de las notas. | Lo destructivo se queda en la interfaz. Un turno que Maca inicia por su cuenta sigue sin cambiar el `.md`; el agente externo es otro actor y sí puede editar. |
 | S30 | ¿Con qué autor? | Cada escritura es un commit propio con autor `<MACA_AGENT_NAME> <ai@local>` (default `claude-externo`), igual que un turno de IA (§9). Se revierte con un clic como cualquier turno. | Que el historial distinga al agente de ti y del agente interno. |
 | S31 | ¿Quién puede llamar la API del agente? | Las rutas `/api/agent/*` exigen el header `X-Maca-Agent: <nombre>` (mismo patrón que `MACA_AGENT_NAME`) y rechazan con 403 toda petición que traiga un header `Origin`. Sin token: el servidor solo escucha en `127.0.0.1` (§13). | El header propio obliga a un preflight CORS que el servidor no aprueba, así que una página web abierta en el navegador no puede llamar estas rutas. Un proceso local ya tiene acceso al vault de todos modos. |
 
@@ -1245,8 +1229,8 @@ export async function applyExternal(args: {
 ```
 
 - Corre dentro de `repo.withLock(fn, { wait: true })`, después de `flushUserChanges()`, igual que un turno. Si hay un turno en curso, espera al mutex (no falla con `turn_in_progress`). Sin `wait`, `withLock` sigue lanzando `turn_in_progress`.
-- El modo sale de `settings.json` de la nota: `toolHandlers(mode, …)`. Una herramienta de edición en modo comentar → `tool_not_allowed`, sin tocar nada.
-- Escribe y commitea con la misma función que `runTurn`: se extrae de `turn.ts` a `commitTurnState(repo, { path, state, loaded, mode, author, message, signal? })`, con la misma barrera del invariante. `mode` es el `ToolMode` del turno (en `apply` se edita aunque la nota esté en modo comentar); `author` es un `Person`; devuelve `{ sha: null }` sin herramientas con efecto o con `signal` abortado antes del commit. Mensaje del commit: `maca(<agent>): <tool> en <path>`.
+- El juego de herramientas es fijo, `write` (S29): `toolHandlers("write", …)`. No lee `settings.json` de la nota; cualquier nota se puede editar.
+- Escribe y commitea con la misma función que `runTurn`: se extrae de `turn.ts` a `commitTurnState(repo, { path, state, loaded, mode, author, message, signal? })`, con la misma barrera del invariante. `mode` es el `ToolMode` del turno (el agente externo usa `write`); `author` es un `Person`; devuelve `{ sha: null }` sin herramientas con efecto o con `signal` abortado antes del commit. Mensaje del commit: `maca(<agent>): <tool> en <path>`.
 - Una falla de la herramienta no escribe nada y no hace commit. Si git no ve cambios, `{ ok: false, code: "no_change" }`. Una ruta inválida lanza `InvalidPathError` (la ruta HTTP la traduce).
 - `createNoteAsAgent(repo, path, content, agent)` crea una nota con commit del agente (`maca(<agent>): crea <path>`, vía `repo.createNote(path, content, { author, message })`); lanza `RepoError("note_exists")` (409) si ya existe.
 
@@ -1265,8 +1249,8 @@ Todas exigen `X-Maca-Agent` y rechazan `Origin` (S31). Errores con el formato de
 
 | Ruta | Cuerpo | Respuesta |
 | --- | --- | --- |
-| `GET /api/agent/notes` | — | `{ notes: { path, updatedAt, mode }[] }` |
-| `GET /api/agent/note?path=` | — | `{ path, content, mode, comments: { id, kind, quote, status, thread: { author, body }[] }[] }` (solo `open` y `orphaned`) |
+| `GET /api/agent/notes` | — | `{ notes: { path, updatedAt }[] }` |
+| `GET /api/agent/note?path=` | — | `{ path, content, comments: { id, kind, quote, status, thread: { author, body }[] }[] }` (solo `open` y `orphaned`) |
 | `GET /api/agent/search?q=&limit=` | — | `{ hits: SearchHit[] }` |
 | `POST /api/agent/op?path=` | `ExternalOp` | 200 `{ sha, output }`; 422 con el `code` de `ExternalResult` si la herramienta falla; 404 `note_not_found` |
 | `POST /api/agent/notes` | `{ path, content }` | 201 `{ path, sha }`; 409 `note_exists` |
@@ -1280,11 +1264,11 @@ Validación con Zod en cada ruta. El cuerpo de `op` se valida con los esquemas d
 | Herramienta | Llama a | Notas |
 | --- | --- | --- |
 | `listar_notas` | `GET /api/agent/notes` | Filtro opcional `carpeta` (prefijo), aplicado en el cliente |
-| `leer_nota` | `GET /api/agent/note` | Devuelve el texto, el modo y los comentarios abiertos |
+| `leer_nota` | `GET /api/agent/note` | Devuelve el texto y los comentarios abiertos |
 | `buscar` | `GET /api/agent/search` | |
 | `comentar` | `POST /api/agent/op` (`comment`) | `cita` literal y única, `tipo`, `texto` |
 | `responder` | `POST /api/agent/op` (`reply_comment`) | |
-| `editar` | `POST /api/agent/op` (`replace`, `insert_after`, `insert_before`, `delete`) | La descripción dice que solo funciona en notas en modo escribir |
+| `editar` | `POST /api/agent/op` (`replace`, `insert_after`, `insert_before`, `delete`) | Edita cualquier nota |
 | `crear_nota` | `POST /api/agent/notes` | |
 
 - Cliente HTTP en `src/mcp/client.ts`, con `fetch` inyectable. Valida cada respuesta con Zod.
@@ -1296,9 +1280,9 @@ Validación con Zod en cada ruta. El cuerpo de `op` se valida con los esquemas d
 
 | # | Criterio | Cómo |
 | --- | --- | --- |
-| X1 | Invariante del modo comentar | `applyExternal` con `replace` sobre una nota en modo comentar → `tool_not_allowed`; el `.md` idéntico byte por byte y sin commit nuevo. Vale también por la API (`POST /api/agent/op` → 422) |
+| X1 | Edición externa en cualquier nota | `applyExternal` con `replace` sobre una nota cualquiera → un commit del agente con el cambio y el `.md` actualizado. Vale también por la API (`POST /api/agent/op` → 200) |
 | X2 | Comentario externo | `comment` con cita válida → un commit con autor `<agent> <ai@local>` que solo toca `comments.json`; el comentario aparece en `GET /api/note` |
-| X3 | Edición en modo escribir | `replace` en una nota en modo escribir → un commit del agente con el cambio; revertible con `POST /api/revert` |
+| X3 | Revertir una edición externa | `replace` por el agente → un commit revertible con `POST /api/revert` |
 | X4 | Mutex | Una operación externa durante un turno en curso espera a que termine y luego se aplica |
 | X5 | Guardia de origen | Sin `X-Maca-Agent` → 403; con `Origin` → 403 |
 | X6 | Búsqueda | Sin distinguir mayúsculas ni acentos; ignora `.meta/`; respeta `limit` |

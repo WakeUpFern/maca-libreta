@@ -20,7 +20,7 @@ Que Maca esté siempre leyendo: sin router configurado, el modelo decide si come
 
 - `AppConfig` pierde `buddy` (`enabled` y `cooldownMinutes`). El enfriamiento pasa a una constante de 10 minutos por nota. Un `config.json` viejo con `buddy` se lee y el campo se ignora.
 - `AppConfig.router` se queda igual (`kind` default `off`, `threshold`, `timeoutMs`), con `MACA_ROUTER_URL` y `MACA_ROUTER_KEY`. Solo se edita en `config.json`, no en la interfaz.
-- `startBuddy` recibe `router: DecisionRouter | null`. `ensureBuddy` le pasa una función que resuelve `routerFromConfig` en cada aviso.
+- `startBuddy` recibe `router: () => DecisionRouter | null` y la llama en cada aviso. `ensureBuddy` le pasa `() => routerFromConfig(context.config, process.env)`. `AppConfig` es `.strict()`: al leer `config.json` se descarta la llave `buddy` antes de validar; `PUT /api/config` sigue rechazando llaves extra.
 - `decide(trigger)` calla por: turno en curso, menos de 40 caracteres cambiados o enfriamiento. Si no calla:
   - sin router: corre `think` sin `hint` y no registra decisión;
   - con router: igual que hoy (calla si el router dice que no; si dice que sí, `think` con `hint`) y registra la decisión.

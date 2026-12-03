@@ -3,7 +3,7 @@ import { parseDrawingsFile, serializeDrawingsFile } from "../drawings-store";
 import { loadInheritedContext, renderInheritedContext } from "../context-files";
 import { log, redact } from "../log";
 import { newUlid, parseMetaFile } from "../meta-file";
-import { AI_EMAIL, type FileChange, type NotesRepo, RepoError, sha256 } from "../notes-repo";
+import { AI_EMAIL, type FileChange, type NotesRepo, type Person, RepoError, sha256 } from "../notes-repo";
 import { InvalidPathError, metaDirOf, normalizeNotePath } from "../paths";
 import { type AppConfig, type ModelRef, NoteSettings } from "../schemas";
 import { collectOutputs, consolidateAfterTurn, type TurnDigest } from "./consolidate";
@@ -19,7 +19,7 @@ const PROMPT_MAX = 500;
 
 export type TurnResult = { status: TurnStatus; sha: string | null };
 
-class TurnError extends Error {
+export class TurnError extends Error {
   constructor(
     readonly code: string,
     message: string,
@@ -100,7 +100,7 @@ function commitMessage(opts: { input: TurnInput; path: string; modelRef: ModelRe
   return lines.join("\n");
 }
 
-async function loadState(repo: NotesRepo, path: string, turnId: string, author: string) {
+export async function loadState(repo: NotesRepo, path: string, turnId: string, author: string) {
   const { content, hash } = await repo.readNote(path);
   const meta = metaDirOf(path);
   const files = {
@@ -125,6 +125,49 @@ async function loadState(repo: NotesRepo, path: string, turnId: string, author: 
     tally: { edits: 0, comments: 0, replies: 0, drawings: 0 },
   };
   return { state, settings, hash, files, original: { content, commentsJson, drawingsJson } };
+}
+
+export type LoadedNote = Awaited<ReturnType<typeof loadState>>;
+
+/**
+ * Escribe a disco solo lo que cambió en `state` y lo commitea con `author` (§9.3 paso 5).
+ * Barrera del invariante: en modo comentar, un cambio en el texto lanza invariant_violation sin escribir nada.
+ * `{ sha: null }` si no hubo herramientas con efecto, si `signal` se abortó antes del commit o si git no vio cambios.
+ */
+export async function commitTurnState(
+  repo: NotesRepo,
+  args: { path: string; state: TurnState; loaded: LoadedNote; mode: ToolMode; author: Person; message: string; signal?: AbortSignal },
+): Promise<{ sha: string | null }> {
+  const { path, state, loaded } = args;
+  const edited = state.content !== loaded.original.content;
+  if (args.mode === "comment" && edited) {
+    throw new TurnError("invariant_violation", "un turno en modo comentar cambió el texto de la nota");
+  }
+
+  const { tally } = state;
+  if (tally.edits + tally.comments + tally.replies + tally.drawings === 0) return { sha: null };
+
+  const files: FileChange[] = [];
+  if (edited) {
+    if (sha256((await repo.readNote(path)).content) !== loaded.hash) {
+      throw new TurnError("hash_mismatch", `la nota cambió en disco durante el turno: ${path}`);
+    }
+    files.push({ path, content: state.content });
+  }
+  const comments = serializeCommentsFile({ version: 1, comments: state.comments });
+  if (comments !== (loaded.original.commentsJson ?? serializeCommentsFile({ version: 1, comments: [] }))) {
+    files.push({ path: loaded.files.comments, content: comments });
+  }
+  const drawings = serializeDrawingsFile({ version: 1, drawings: state.drawings });
+  if (drawings !== (loaded.original.drawingsJson ?? serializeDrawingsFile({ version: 1, drawings: [] }))) {
+    files.push({ path: loaded.files.drawings, content: drawings });
+  }
+  for (const [id, svg] of state.sanitizedSvgs) {
+    files.push({ path: `${metaDirOf(path)}/drawings/${id}.svg`, content: svg });
+  }
+
+  if (args.signal?.aborted) return { sha: null };
+  return repo.commitFiles(files, args.author, args.message);
 }
 
 function modeFor(input: TurnInput, noteMode: NoteSettings["mode"]): ToolMode {
@@ -235,36 +278,9 @@ export async function runTurn(opts: {
       sendUsage();
 
       const edited = state.content !== loaded.original.content;
-      if (mode === "comment" && edited) {
-        throw new TurnError("invariant_violation", "un turno en modo comentar cambió el texto de la nota");
-      }
-
-      const { tally } = state;
-      if (tally.edits + tally.comments + tally.replies + tally.drawings === 0) return end("noop");
-
-      const files: FileChange[] = [];
-      if (edited) {
-        if (sha256((await repo.readNote(path)).content) !== loaded.hash) {
-          throw new TurnError("hash_mismatch", `la nota cambió en disco durante el turno: ${path}`);
-        }
-        files.push({ path, content: state.content });
-      }
-      const comments = serializeCommentsFile({ version: 1, comments: state.comments });
-      if (comments !== (loaded.original.commentsJson ?? serializeCommentsFile({ version: 1, comments: [] }))) {
-        files.push({ path: loaded.files.comments, content: comments });
-      }
-      const drawings = serializeDrawingsFile({ version: 1, drawings: state.drawings });
-      if (drawings !== (loaded.original.drawingsJson ?? serializeDrawingsFile({ version: 1, drawings: [] }))) {
-        files.push({ path: loaded.files.drawings, content: drawings });
-      }
-      for (const [id, svg] of state.sanitizedSvgs) {
-        files.push({ path: `${metaDirOf(path)}/drawings/${id}.svg`, content: svg });
-      }
-
-      if (signal?.aborted) return end("aborted");
       const message = commitMessage({ input, path, modelRef, state, edited });
-      const { sha } = await repo.commitFiles(files, { name: author, email: AI_EMAIL }, message);
-      if (sha === null) return end("noop");
+      const { sha } = await commitTurnState(repo, { path, state, loaded, mode, author: { name: author, email: AI_EMAIL }, message, signal });
+      if (sha === null) return end(signal?.aborted ? "aborted" : "noop");
       emit({ type: "commit", turnId, sha, message });
       finished.digest = { notePath: path, action: input.action, userText, aiOutputs: produced.outputs() };
       return end("ok", sha);

@@ -520,6 +520,42 @@ describe("withLock", () => {
   });
 });
 
+describe("withLock con wait", () => {
+  it("espera a que se libere el mutex, en orden y de uno en uno", async () => {
+    repo = await open();
+    let release!: () => void;
+    const order: string[] = [];
+    let active = 0;
+    const holder = (name: string, gate?: Promise<void>) => async () => {
+      active++;
+      expect(active).toBe(1);
+      await gate;
+      await repo.readVaultFile(".notes-app/config.json");
+      order.push(name);
+      active--;
+    };
+    const first = repo.withLock(holder("uno", new Promise<void>((r) => (release = r))));
+    const second = repo.withLock(holder("dos"), { wait: true });
+    const third = repo.withLock(holder("tres"), { wait: true });
+    await repo.readVaultFile(".notes-app/config.json");
+    expect(order).toEqual([]);
+    release();
+    await Promise.all([first, second, third]);
+    expect(order).toEqual(["uno", "dos", "tres"]);
+    expect(repo.turnInProgress()).toBe(false);
+  });
+
+  it("el que espera sigue aunque el turno que tenía el mutex falle", async () => {
+    repo = await open();
+    let fail!: (error: Error) => void;
+    const first = repo.withLock(() => new Promise<void>((_, reject) => (fail = reject)));
+    const second = repo.withLock(async () => "dos", { wait: true });
+    fail(new Error("boom"));
+    await expect(first).rejects.toThrow("boom");
+    expect(await second).toBe("dos");
+  });
+});
+
 describe("readVaultFile", () => {
   it("lee archivos ocultos del vault, null si no existe, y rechaza escapes", async () => {
     repo = await open();

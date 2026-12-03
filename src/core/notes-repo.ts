@@ -15,6 +15,7 @@ export const AI_EMAIL = "ai@local";
 type RepoErrorCode =
   | "not_found"
   | "already_exists"
+  | "note_exists"
   | "hash_mismatch"
   | "turn_in_progress"
   | "repo_busy"
@@ -41,7 +42,8 @@ export interface NotesRepo {
   readonly dir: string;
   listNotes(): Promise<{ path: string; updatedAt: string }[]>;
   readNote(path: string): Promise<{ content: string; hash: string }>;
-  createNote(path: string, content: string): Promise<{ hash: string; sha: string }>;
+  /** Sin `commit`, el commit es del usuario con `docs: crea <path>`. */
+  createNote(path: string, content: string, commit?: { author: Person; message: string }): Promise<{ hash: string; sha: string }>;
   saveNote(path: string, content: string, baseHash: string): Promise<{ hash: string }>;
   renameNote(from: string, to: string): Promise<{ sha: string }>;
   deleteNote(path: string): Promise<{ sha: string }>;
@@ -62,8 +64,8 @@ export interface NotesRepo {
   diff(sha: string, path: string): Promise<{ sha: string; patch: string; files: string[] }>;
   /** git revert de un commit de IA que toca la nota, su .meta/, la memoria de su carpeta o la persona; vacía cambios del usuario antes. Conflicto -> abort + RepoError revert_conflict con el patch en detail. */
   revert(sha: string, path: string, beforeCommit?: (paths: string[]) => Promise<FileChange[]>): Promise<{ sha: string }>;
-  /** Ejecuta fn con el mutex del repo; si está tomado lanza turn_in_progress. */
-  withLock<T>(fn: () => Promise<T>): Promise<T>;
+  /** Ejecuta fn con el mutex del repo; si está tomado lanza turn_in_progress; con `wait` espera a que se libere. */
+  withLock<T>(fn: () => Promise<T>, opts?: { wait?: boolean }): Promise<T>;
   close(): Promise<void>;
 }
 
@@ -105,6 +107,7 @@ function inRevertScope(file: string, notePath: string): boolean {
 class Repo implements NotesRepo {
   private tail: Promise<unknown> = Promise.resolve();
   private turnHeld = false;
+  private readonly lockWaiters: (() => void)[] = [];
   private timer: NodeJS.Timeout | undefined;
   private closed = false;
   private readonly commitListeners = new Set<(commit: UserCommit) => void>();
@@ -356,14 +359,14 @@ class Repo implements NotesRepo {
     );
   }
 
-  createNote(path: string, content: string): Promise<{ hash: string; sha: string }> {
+  createNote(path: string, content: string, commit?: { author: Person; message: string }): Promise<{ hash: string; sha: string }> {
     const note = normalizeNotePath(path);
     return this.enqueue(async () => {
       this.assertNotBusy();
       const abs = await resolveInVault(this.dir, note);
       if (await this.exists(abs)) throw new RepoError("already_exists", `la nota ya existe: ${note}`);
       await this.writeAtomic(abs, content);
-      const sha = await this.commitPaths(this.options.user, `docs: crea ${note}`, [note]);
+      const sha = await this.commitPaths(commit?.author ?? this.options.user, commit?.message ?? `docs: crea ${note}`, [note]);
       if (sha === null) throw new Error(`no se pudo commitear ${note}`);
       return { hash: sha256(content), sha };
     });
@@ -558,13 +561,17 @@ class Repo implements NotesRepo {
     });
   }
 
-  async withLock<T>(fn: () => Promise<T>): Promise<T> {
-    if (this.turnHeld) throw new RepoError("turn_in_progress", "ya hay un turno en curso");
+  async withLock<T>(fn: () => Promise<T>, opts: { wait?: boolean } = {}): Promise<T> {
+    while (this.turnHeld) {
+      if (!opts.wait) throw new RepoError("turn_in_progress", "ya hay un turno en curso");
+      await new Promise<void>((resolve) => this.lockWaiters.push(resolve));
+    }
     this.turnHeld = true;
     try {
       return await fn();
     } finally {
       this.turnHeld = false;
+      this.lockWaiters.shift()?.();
     }
   }
 

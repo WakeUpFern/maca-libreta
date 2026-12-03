@@ -659,7 +659,7 @@ Cada aviso publica `buddy.decision` `{ type, notePath, intervene, how, confidenc
 
 - La escritura atómica usa un temporal en `.git/maca-tmp/` y `rename`.
 - `history` de una nota incluye los commits que tocan la nota o su carpeta `.meta/`; no sigue renombrados.
-- Toda escritura y operación git pasa por una cola interna; el mutex de turno (`withLock`) es aparte y lo toman los turnos de IA, renombrar y borrar.
+- Toda escritura y operación git pasa por una cola interna; el mutex de turno (`withLock`) es aparte y lo toman los turnos de IA, las operaciones externas (§17.2, esperando), renombrar y borrar.
 
 ### 9.6 Casos borde
 
@@ -1243,11 +1243,11 @@ export async function applyExternal(args: {
 }): Promise<ExternalResult>;
 ```
 
-- Corre dentro de `repo.withLock`, después de `flushUserChanges()`, igual que un turno. Si hay un turno en curso, espera al mutex (no falla con `turn_in_progress`).
+- Corre dentro de `repo.withLock(fn, { wait: true })`, después de `flushUserChanges()`, igual que un turno. Si hay un turno en curso, espera al mutex (no falla con `turn_in_progress`). Sin `wait`, `withLock` sigue lanzando `turn_in_progress`.
 - El modo sale de `settings.json` de la nota: `toolHandlers(mode, …)`. Una herramienta de edición en modo comentar → `tool_not_allowed`, sin tocar nada.
-- Escribe y commitea con la misma función que `runTurn`: se extrae de `turn.ts` a `commitTurnState(repo, { path, state, loaded, author, message })`, con la misma barrera del invariante. Mensaje del commit: `maca(<agent>): <tool> en <path>`.
-- Una falla de la herramienta no escribe nada y no hace commit.
-- `createNoteAsAgent(repo, path, content, agent)` crea una nota con commit del agente (`maca(<agent>): crea <path>`); 409 `note_exists` si ya existe.
+- Escribe y commitea con la misma función que `runTurn`: se extrae de `turn.ts` a `commitTurnState(repo, { path, state, loaded, mode, author, message, signal? })`, con la misma barrera del invariante. `mode` es el `ToolMode` del turno (en `apply` se edita aunque la nota esté en modo comentar); `author` es un `Person`; devuelve `{ sha: null }` sin herramientas con efecto o con `signal` abortado antes del commit. Mensaje del commit: `maca(<agent>): <tool> en <path>`.
+- Una falla de la herramienta no escribe nada y no hace commit. Si git no ve cambios, `{ ok: false, code: "no_change" }`. Una ruta inválida lanza `InvalidPathError` (la ruta HTTP la traduce).
+- `createNoteAsAgent(repo, path, content, agent)` crea una nota con commit del agente (`maca(<agent>): crea <path>`, vía `repo.createNote(path, content, { author, message })`); lanza `RepoError("note_exists")` (409) si ya existe.
 
 ### 17.3 Búsqueda (`src/core/search.ts`)
 

@@ -7,6 +7,7 @@ import type { AppConfig, CommitInfo } from "./schemas";
 import { memoryPathOf, PERSONA_PATH } from "./context-files";
 import { log } from "./log";
 import { InvalidPathError, isNotePath, metaDirOf, normalizeNotePath, resolveInVault } from "./paths";
+import { defaultProviders, findInPath } from "./providers";
 
 export type Person = { name: string; email: string };
 export const AI_EMAIL = "ai@local";
@@ -576,12 +577,13 @@ class Repo implements NotesRepo {
   }
 }
 
-function defaultConfig(user: Person): AppConfig {
+function defaultConfig(user: Person, hasClaude: boolean): AppConfig {
+  const { providers, defaultModel } = defaultProviders(hasClaude);
   return {
     version: 1,
     user,
-    defaultModel: { provider: "ollama", model: "qwen3" },
-    providers: [{ id: "ollama", kind: "ollama", baseURL: "http://127.0.0.1:11434/v1" }],
+    defaultModel,
+    providers,
     autosaveCommitSeconds: 30,
     maxAgentSteps: 8,
     generation: {},
@@ -591,7 +593,12 @@ function defaultConfig(user: Person): AppConfig {
   };
 }
 
-export async function openNotesRepo(opts: Options): Promise<NotesRepo> {
+export type OpenOptions = Options & {
+  /** Consultado solo si config.json no existe: ¿hay `claude` en el PATH? (S27). */
+  hasClaude?: () => boolean;
+};
+
+export async function openNotesRepo(opts: OpenOptions): Promise<NotesRepo> {
   const dir = resolve(opts.dir);
   await mkdir(dir, { recursive: true });
   const repo = new Repo(opts, dir);
@@ -605,8 +612,9 @@ export async function openNotesRepo(opts: Options): Promise<NotesRepo> {
   const configPath = ".notes-app/config.json";
   const configCreated = !existsSync(join(dir, configPath));
   if (configCreated) {
+    const hasClaude = (opts.hasClaude ?? (() => findInPath("claude", process.env.PATH) !== null))();
     await mkdir(join(dir, ".notes-app"), { recursive: true });
-    await writeFile(join(dir, configPath), `${JSON.stringify(defaultConfig(opts.user), null, 2)}\n`, "utf8");
+    await writeFile(join(dir, configPath), `${JSON.stringify(defaultConfig(opts.user, hasClaude), null, 2)}\n`, "utf8");
   }
 
   const hasHead = await git.raw(["rev-parse", "--verify", "HEAD"]).then(

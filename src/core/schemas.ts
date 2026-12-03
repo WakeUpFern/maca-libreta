@@ -111,6 +111,20 @@ export const ProviderConfig = z.discriminatedUnion("kind", [
     apiKeyEnv: ApiKeyEnv.default("ANTHROPIC_API_KEY"),
     models: ModelList,
   }),
+  // Motor Claude Code vía Agent SDK (§12.7). Sin key: la credencial la resuelve Claude Code.
+  z
+    .object({
+      id: ProviderId,
+      kind: z.literal("claude-code"),
+      models: z
+        .array(z.string().min(1).max(200))
+        .max(100)
+        .default(["claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5"]),
+      effort: z.enum(["low", "medium", "high", "xhigh", "max"]).default("medium"),
+      sessionIdleMinutes: z.number().int().min(1).max(240).default(15),
+      maxSessions: z.number().int().min(1).max(10).default(3),
+    })
+    .strict(),
 ]);
 export type ProviderConfig = z.infer<typeof ProviderConfig>;
 

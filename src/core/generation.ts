@@ -51,7 +51,7 @@ function providerOptionsFor(
 }
 
 export function generationSettings(provider: ProviderConfig, params: GenerationParams | undefined): GenerationSettings {
-  if (!params) return {};
+  if (!params || provider.kind === "claude-code") return {};
   const settings: GenerationSettings = {};
   if (params.temperature !== undefined) settings.temperature = params.temperature;
   if (params.topP !== undefined) settings.topP = params.topP;

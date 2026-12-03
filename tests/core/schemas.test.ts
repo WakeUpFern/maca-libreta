@@ -156,6 +156,29 @@ describe("ProviderConfig", () => {
     const parsed = ProviderConfig.parse({ id: "claude", kind: "anthropic" });
     expect(parsed.kind === "anthropic" && parsed.apiKeyEnv).toBe("ANTHROPIC_API_KEY");
   });
+
+  it("valida claude-code con sus defaults", () => {
+    const parsed = ProviderConfig.parse({ id: "claude", kind: "claude-code" });
+    expect(parsed).toEqual({
+      id: "claude",
+      kind: "claude-code",
+      models: ["claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5"],
+      effort: "medium",
+      sessionIdleMinutes: 15,
+      maxSessions: 3,
+    });
+  });
+
+  it("lee una config existente con solo ollama igual que antes", () => {
+    const parsed = AppConfig.parse(appConfig({ providers: [{ id: "ollama", kind: "ollama" }] }));
+    expect(parsed.providers).toEqual([{ id: "ollama", kind: "ollama", baseURL: "http://127.0.0.1:11434/v1" }]);
+    expect(parsed.defaultModel).toEqual({ provider: "ollama", model: "qwen3" });
+  });
+
+  it("rechaza llaves extra en claude-code, por ejemplo apiKey", () => {
+    const result = ProviderConfig.safeParse({ id: "claude", kind: "claude-code", apiKey: "sk-ant-123" });
+    expect(result.success).toBe(false);
+  });
 });
 
 describe("NoteSettings", () => {

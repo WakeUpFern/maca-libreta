@@ -29,7 +29,7 @@ async function git(...args: string[]): Promise<string> {
 async function open(
   extra: Partial<Parameters<typeof openNotesRepo>[0]> = {},
 ): Promise<NotesRepo> {
-  return openNotesRepo({ dir, user: USER, autosaveCommitSeconds: 3600, ...extra });
+  return openNotesRepo({ dir, user: USER, autosaveCommitSeconds: 3600, hasClaude: () => false, ...extra });
 }
 
 async function write(rel: string, content: string): Promise<void> {
@@ -536,6 +536,63 @@ describe("readVaultFile", () => {
       await expect(repo.readVaultFile("carpeta-enlace/x.md")).rejects.toThrow();
     } finally {
       await rm(outside, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("openNotesRepo y el proveedor claude por defecto (S27)", () => {
+  async function freshVault(): Promise<string> {
+    return mkdtemp(join(tmpdir(), "maca-vault-"));
+  }
+
+  it("sin config.json y con claude en el PATH crea el proveedor claude-code con Sonnet", async () => {
+    const vault = await freshVault();
+    try {
+      const opened = await openNotesRepo({ dir: vault, user: USER, autosaveCommitSeconds: 3600, hasClaude: () => true });
+      await opened.close();
+      const config = JSON.parse(await readFile(join(vault, ".notes-app/config.json"), "utf8"));
+      expect(config.providers[0]).toMatchObject({ id: "claude", kind: "claude-code" });
+      expect(config.providers[1]).toMatchObject({ id: "ollama", kind: "ollama" });
+      expect(config.defaultModel).toEqual({ provider: "claude", model: "claude-sonnet-5-5" });
+    } finally {
+      await rm(vault, { recursive: true, force: true });
+    }
+  });
+
+  it("sin config.json y sin claude en el PATH deja solo ollama, como hoy", async () => {
+    const vault = await freshVault();
+    try {
+      const opened = await openNotesRepo({ dir: vault, user: USER, autosaveCommitSeconds: 3600, hasClaude: () => false });
+      await opened.close();
+      const config = JSON.parse(await readFile(join(vault, ".notes-app/config.json"), "utf8"));
+      expect(config.providers).toEqual([{ id: "ollama", kind: "ollama", baseURL: "http://127.0.0.1:11434/v1" }]);
+      expect(config.defaultModel).toEqual({ provider: "ollama", model: "qwen3" });
+    } finally {
+      await rm(vault, { recursive: true, force: true });
+    }
+  });
+
+  it("un config.json existente con solo ollama se lee igual y no consulta hasClaude", async () => {
+    const vault = await freshVault();
+    try {
+      const first = await openNotesRepo({ dir: vault, user: USER, autosaveCommitSeconds: 3600, hasClaude: () => false });
+      await first.close();
+      const before = await readFile(join(vault, ".notes-app/config.json"), "utf8");
+      let asked = false;
+      const reopened = await openNotesRepo({
+        dir: vault,
+        user: USER,
+        autosaveCommitSeconds: 3600,
+        hasClaude: () => {
+          asked = true;
+          return true;
+        },
+      });
+      await reopened.close();
+      expect(asked).toBe(false);
+      expect(await readFile(join(vault, ".notes-app/config.json"), "utf8")).toBe(before);
+    } finally {
+      await rm(vault, { recursive: true, force: true });
     }
   });
 });

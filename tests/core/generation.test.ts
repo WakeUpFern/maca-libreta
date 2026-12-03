@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { effortFromBudget, generationSettings, modelKey } from "../../src/core/generation";
-import type { ProviderConfig } from "../../src/core/schemas";
+import { ProviderConfig as ProviderConfigSchema, type ProviderConfig } from "../../src/core/schemas";
 
 const nim: ProviderConfig = { id: "nim", kind: "openai-compatible", baseURL: "https://x.test/v1", apiKeyEnv: "NIM_API_KEY", thinking: "chat-template", models: [] };
 const plain: ProviderConfig = { ...nim, id: "ds", thinking: "none" };
@@ -16,6 +16,12 @@ describe("modelKey", () => {
 describe("generationSettings", () => {
   it("params undefined -> {}", () => {
     for (const p of [nim, plain, ollama, anthropic]) expect(generationSettings(p, undefined)).toEqual({});
+  });
+
+  it("claude-code devuelve {} aunque haya parámetros, porque el razonamiento va por effort", () => {
+    const claude = ProviderConfigSchema.parse({ id: "claude", kind: "claude-code" });
+    expect(generationSettings(claude, { temperature: 0.3, topP: 0.9, maxOutputTokens: 2000 })).toEqual({});
+    expect(generationSettings(claude, { thinking: { enabled: true, budgetTokens: 4096 } })).toEqual({});
   });
 
   it("temperatura, topP y maxOutputTokens pasan tal cual en los tres kind", () => {

@@ -43,7 +43,11 @@ function apiCallErrorOf(error: unknown): APICallError | null {
 
 function describeApiError(error: APICallError, provider: ProviderConfig | undefined, name: string): { code: string; message: string } {
   if (error.statusCode === 429) {
-    const nvidia = provider !== undefined && provider.kind !== "anthropic" && /(^|\.)nvidia\.com$/i.test(new URL(provider.baseURL).hostname);
+    const nvidia =
+      provider !== undefined &&
+      provider.kind !== "anthropic" &&
+      provider.kind !== "claude-code" &&
+      /(^|\.)nvidia\.com$/i.test(new URL(provider.baseURL).hostname);
     const hint = nvidia ? " Las cuentas gratis de NVIDIA NIM permiten 40 por minuto." : "";
     return { code: "rate_limited", message: `${name} limitó las peticiones (429). Espera un minuto y vuelve a intentar.${hint}` };
   }

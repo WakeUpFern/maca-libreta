@@ -1,8 +1,9 @@
 # 048 — README: correr en el host con Claude Code
 
-**Estado:** en curso
+**Estado:** aprobado
 **Modelo asignado:** haiku (documentación con contenido dado)
-**Historial:** —
+**Historial:**
+- Intento 1 (haiku, rama `task/048-docs-host-claude-code` @ 65a9055): aprobado. Cinco secciones en orden; comandos probados en un clon limpio. Se integra después del 046, porque describe el motor ya conectado.
 **Plan:** `SPEC.md` S1, §12.3 y §12.7
 
 ## Objetivo

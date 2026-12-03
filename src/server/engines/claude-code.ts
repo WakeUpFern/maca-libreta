@@ -192,6 +192,58 @@ function jsonOf(text: string): unknown {
   return JSON.parse((fenced?.[1] ?? text).trim());
 }
 
+/** `.env.example` trae `ANTHROPIC_API_KEY=` vacía y Next.js la carga como cadena vacía: se quita para que Claude Code use la sesión del usuario. */
+export function engineEnv(env: Record<string, string | undefined> = process.env): Record<string, string | undefined> {
+  const { ANTHROPIC_API_KEY: key, ...rest } = env;
+  return key === undefined || key.trim() === "" ? rest : { ...rest, ANTHROPIC_API_KEY: key };
+}
+
+const STATUS_TTL_MS = 60_000;
+
+type StatusDeps = { query?: typeof sdkQuery; now?: () => number };
+type StatusEntry = { at: number; available: Promise<boolean> };
+
+/** Caché por función `query`: el proceso usa una sola; las pruebas, una por doble. */
+const statusCache = new WeakMap<typeof sdkQuery, StatusEntry>();
+
+/** Entrada en streaming que no emite nada: el modelo nunca recibe un mensaje (041 §4). */
+async function* silence(signal: AbortSignal): AsyncGenerator<SDKUserMessage, void> {
+  await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));
+}
+
+async function probeStatus(query: typeof sdkQuery): Promise<boolean> {
+  const stop = new AbortController();
+  let session: Query | undefined;
+  try {
+    session = query({ prompt: silence(stop.signal), options: { tools: [], settingSources: [], strictMcpConfig: true, persistSession: false, env: engineEnv() } });
+    const info = await session.accountInfo();
+    return info.tokenSource !== "none" || (info.apiKeySource !== undefined && info.apiKeySource !== "none");
+  } catch {
+    return false;
+  } finally {
+    stop.abort();
+    try {
+      session?.close();
+    } catch {
+      // un binario ausente deja la sesión sin proceso que cerrar
+    }
+  }
+}
+
+/**
+ * ¿Hay sesión de Claude Code utilizable? (§12.7.5). Usa `accountInfo()`, que no llama al modelo.
+ * Solo devuelve un booleano: `email`, `organization` y `subscriptionType` no salen de aquí. Caché de 60 s.
+ */
+export async function claudeCodeStatus(deps?: StatusDeps): Promise<{ available: boolean }> {
+  const query = deps?.query ?? sdkQuery;
+  const at = (deps?.now ?? Date.now)();
+  const cached = statusCache.get(query);
+  if (cached && at - cached.at < STATUS_TTL_MS) return { available: await cached.available };
+  const entry: StatusEntry = { at, available: probeStatus(query) };
+  statusCache.set(query, entry);
+  return { available: await entry.available };
+}
+
 /**
  * Motor sobre el Claude Agent SDK (§12.7.4): una sesión viva por nota, sin herramientas nativas de Claude Code.
  * Las herramientas de Maca llegan por un servidor MCP en proceso que llama a los `ToolHandlers` del turno en curso.
@@ -220,7 +272,7 @@ export function claudeCodeEngine(
       strictMcpConfig: true,
       persistSession: false,
       cwd,
-      env: process.env,
+      env: engineEnv(),
     };
   }
 

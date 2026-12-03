@@ -2,6 +2,7 @@ import { z } from "zod";
 import { providerStatus } from "../../../core/providers";
 import type { ProviderConfig } from "../../../core/schemas";
 import { getContext } from "../../../server/context";
+import { claudeCodeStatus } from "../../../server/engines/claude-code";
 import { json, route } from "../../../server/http";
 
 export const runtime = "nodejs";
@@ -27,6 +28,9 @@ export const GET = route(async () => {
   const status = providerStatus(config.providers);
   const providers = await Promise.all(
     config.providers.map(async (provider) => {
+      if (provider.kind === "claude-code") {
+        return { id: provider.id, configured: (await claudeCodeStatus()).available, models: provider.models };
+      }
       const configured = status.find((entry) => entry.id === provider.id)?.configured ?? false;
       const models = provider.kind === "ollama" ? await ollamaModels(provider) : provider.models.length > 0 ? provider.models : undefined;
       return { id: provider.id, configured, ...(models ? { models } : {}) };

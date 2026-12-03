@@ -10,7 +10,8 @@ import { makeReanchorHook } from "../core/note-view";
 import { type NotesRepo, openNotesRepo } from "../core/notes-repo";
 import { resolveModel } from "../core/providers";
 import type { RateWaitSink } from "../core/rate-limit";
-import { AppConfig, type ModelRef } from "../core/schemas";
+import { AppConfig, type ModelRef, type ProviderConfig } from "../core/schemas";
+import { claudeCodeEngine } from "./engines/claude-code";
 import { createMockEngine, MOCK_MODEL_REF } from "./mock-model";
 
 export const CONFIG_PATH = ".notes-app/config.json";
@@ -79,10 +80,29 @@ async function createContext(): Promise<AppContext> {
   return context;
 }
 
+type SharedEngine = { fingerprint: string; engine: Engine };
+
+/** Motores `claude-code` del proceso, uno por (proveedor, modelo): comparten sesiones vivas (§12.7.4). */
+function claudeEngines(): Map<string, SharedEngine> {
+  holder[enginesKey] ??= new Map();
+  return holder[enginesKey];
+}
+
+/** Cierra las sesiones de cada motor `claude-code` creado y olvida los motores. */
+export async function closeEngines(): Promise<void> {
+  const engines = [...claudeEngines().values()];
+  claudeEngines().clear();
+  await Promise.all(
+    engines.map(({ engine }) =>
+      engine.close().catch((error: unknown) => log.error("fallo al cerrar un motor", { message: String(error) })),
+    ),
+  );
+}
+
 function installShutdown(repo: NotesRepo): void {
   const stop = (signal: NodeJS.Signals) => {
-    repo
-      .close()
+    closeEngines()
+      .then(() => repo.close())
       .catch((error: unknown) => log.error("fallo al cerrar el repo", { message: String(error) }))
       .finally(() => process.exit(signal === "SIGINT" ? 130 : 143));
   };
@@ -91,7 +111,8 @@ function installShutdown(repo: NotesRepo): void {
 }
 
 const globalKey = Symbol.for("maca-libreta.context");
-type Holder = { [globalKey]?: Promise<AppContext> };
+const enginesKey = Symbol.for("maca-libreta.claude-engines");
+type Holder = { [globalKey]?: Promise<AppContext>; [enginesKey]?: Map<string, SharedEngine> };
 const holder = globalThis as Holder;
 
 /** Singleton del proceso: abre el vault una sola vez (también entre recargas de desarrollo). */
@@ -119,7 +140,20 @@ export async function chooseEngine(
   const ref = context.forcedModel ?? settingsModel ?? context.config.defaultModel;
   if (context.makeEngine) return { ref, engine: await context.makeEngine(ref, input) };
   const { providers, generation } = context.config;
-  const model = resolveModel(ref, providers, process.env, { onRateLimitWait: (ms) => waits?.listener?.(ms) });
   const provider = providers.find((entry) => entry.id === ref.provider);
+  if (provider?.kind === "claude-code") return { ref, engine: sharedClaudeEngine(provider, ref.model) };
+  const model = resolveModel(ref, providers, process.env, { onRateLimitWait: (ms) => waits?.listener?.(ms) });
   return { ref, engine: aiSdkEngine({ model, provider, generation: generation[modelKey(ref)], waits }) };
+}
+
+function sharedClaudeEngine(provider: Extract<ProviderConfig, { kind: "claude-code" }>, model: string): Engine {
+  const engines = claudeEngines();
+  const key = `${provider.id}\0${model}`;
+  const fingerprint = JSON.stringify(provider);
+  const current = engines.get(key);
+  if (current?.fingerprint === fingerprint) return current.engine;
+  current?.engine.close().catch((error: unknown) => log.error("fallo al cerrar un motor", { message: String(error) }));
+  const engine = claudeCodeEngine(provider, model);
+  engines.set(key, { fingerprint, engine });
+  return engine;
 }

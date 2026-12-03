@@ -1,14 +1,19 @@
 import { execFile } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PUT as putSettings } from "../../src/app/api/note/settings/route";
 import { POST as createNote } from "../../src/app/api/notes/route";
 import { POST as postTurn } from "../../src/app/api/turn/route";
 import { createMockEngine, firstSentence, MOCK_MODEL_REF } from "../../src/server/mock-model";
 import type { TurnEvent } from "../../src/core/agent/turn";
-import { engineOf, notePath, openVault, readEvents, request, scripted, type Vault } from "./helpers";
+import { ProviderConfig, AppConfig } from "../../src/core/schemas";
+import { chooseEngine, closeEngines } from "../../src/server/context";
+import { claudeCodeEngine } from "../../src/server/engines/claude-code";
+import { fakeQuery, msg } from "../server/engines/fake-claude-code";
+import { USER, engineOf, notePath, openVault, readEvents, request, scripted, type Vault } from "./helpers";
 
 const run = promisify(execFile);
 const NOTE = "ideas/n.md";
@@ -126,5 +131,68 @@ describe("modo de prueba MACA_TEST_MODEL=mock", () => {
     );
     expect(events.at(-1)).toMatchObject({ type: "turn.end", status: "ok" });
     expect(await readFile(join(vault.dir, NOTE), "utf8")).toContain("El gato negro duerme aquí. (revisado");
+  });
+});
+
+describe("motor claude-code", () => {
+  const claude = { provider: "claude", model: "claude-sonnet-5-5" };
+  const config = AppConfig.parse({
+    version: 1,
+    user: USER,
+    defaultModel: claude,
+    providers: [{ id: "claude", kind: "claude-code" }],
+  });
+
+  afterEach(() => closeEngines());
+
+  it("un turno think con claudeCodeEngine y query falso termina ok y el commit es de claude/<model>", async () => {
+    const provider = ProviderConfig.parse({ id: "claude", kind: "claude-code" });
+    if (provider.kind !== "claude-code") throw new Error("se esperaba claude-code");
+    const fake = fakeQuery([
+      async function* (t) {
+        yield msg.init();
+        yield msg.assistant("msg_1");
+        const reply = await t.callTool("comment", { quote: "La casa es grande.", kind: "question", body: "¿grande?" });
+        if (reply.isError) throw new Error(reply.text);
+        yield msg.assistant("msg_2");
+        yield msg.success();
+      },
+    ]);
+    const scratch = await mkdtemp(join(tmpdir(), "maca-046-"));
+    const engine = claudeCodeEngine(provider, claude.model, { query: fake.query, tmpDir: scratch });
+    vault = await openVault({ config, makeEngine: () => engine });
+    await seed();
+    try {
+      const events = await readEvents(await postTurn(request("POST", "/api/turn", { action: "think", path: NOTE })));
+      expect(events.at(-1)).toMatchObject({ type: "turn.end", status: "ok" });
+      expect(types(events)).toContain("comment.created");
+      expect((await git("log", "-1", "--format=%an")).trim()).toBe("claude/claude-sonnet-5-5");
+    } finally {
+      await engine.close();
+      await rm(scratch, { recursive: true, force: true });
+    }
+  });
+
+  it("chooseEngine entrega la misma instancia por proveedor y modelo, y otra para otro modelo", async () => {
+    vault = await openVault({ config });
+    const input = { action: "think", path: NOTE } as const;
+    const first = await chooseEngine(vault.context, undefined, input);
+    const second = await chooseEngine(vault.context, undefined, input);
+    const other = await chooseEngine(vault.context, { provider: "claude", model: "claude-opus-5-5" }, input);
+    expect(first.engine.kind).toBe("claude-code");
+    expect(second.engine).toBe(first.engine);
+    expect(other.engine).not.toBe(first.engine);
+  });
+
+  it("chooseEngine crea otro motor y cierra el anterior cuando cambia la config del proveedor", async () => {
+    vault = await openVault({ config });
+    const input = { action: "think", path: NOTE } as const;
+    const first = await chooseEngine(vault.context, undefined, input);
+    const closed = vi.spyOn(first.engine, "close");
+    vault.context.config = { ...config, providers: [{ id: "claude", kind: "claude-code", effort: "low" }] } as typeof config;
+    const second = await chooseEngine(vault.context, undefined, input);
+    expect(second.engine).not.toBe(first.engine);
+    expect(closed).toHaveBeenCalledOnce();
+    expect((await chooseEngine(vault.context, undefined, input)).engine).toBe(second.engine);
   });
 });

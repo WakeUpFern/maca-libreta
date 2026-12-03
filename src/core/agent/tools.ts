@@ -62,6 +62,12 @@ const DESCRIPTIONS: Record<ToolName, string> = {
   delete: "Borra la única ocurrencia de old_text.",
 };
 
+/** Las 8 herramientas de §7 sin estado de turno: lo que un motor registra antes de saber el modo. */
+export function toolCatalog(): Pick<ToolHandler, "name" | "description" | "schema">[] {
+  // Las llaves de DESCRIPTIONS son exactamente ToolName (Record<ToolName, string>).
+  return (Object.keys(DESCRIPTIONS) as ToolName[]).map((name) => ({ name, description: DESCRIPTIONS[name], schema: toolSchemas[name] }));
+}
+
 function locate(state: TurnState, quote: string): Range {
   const lookup = findUniqueQuote(state.content, quote);
   if (lookup.ok) return lookup.range;

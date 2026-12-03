@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 import { APICallError, RetryError } from "ai";
 import { MockLanguageModelV4, convertArrayToReadableStream } from "ai/test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { Engine } from "../../../src/core/agent/engine";
 import { aiSdkEngine } from "../../../src/core/agent/engines/ai-sdk";
 import { toolHandlers } from "../../../src/core/agent/tools";
 import { type TurnEvent, TurnEventSchema, type TurnInput, runTurn } from "../../../src/core/agent/turn";
@@ -15,7 +16,9 @@ import { newCommentId, serializeCommentsFile } from "../../../src/core/comments-
 import { modelKey } from "../../../src/core/generation";
 import type { RateWaitSink } from "../../../src/core/rate-limit";
 import { AI_EMAIL, type NotesRepo, openNotesRepo, sha256 } from "../../../src/core/notes-repo";
-import { AppConfig, CommentsFile, DrawingsFile, type ModelRef } from "../../../src/core/schemas";
+import { AppConfig, CommentsFile, DrawingsFile, type ModelRef, ProviderConfig } from "../../../src/core/schemas";
+import { claudeCodeEngine } from "../../../src/server/engines/claude-code";
+import { type FakeTurn, fakeQuery, msg } from "../../server/engines/fake-claude-code";
 
 const run = promisify(execFile);
 const USER = { name: "Fer", email: "fer@example.com" };
@@ -75,6 +78,33 @@ function engineFor(model: MockLanguageModelV4, config: AppConfig, ref: ModelRef,
 
 let dir: string;
 let repo: NotesRepo;
+let engineTmp: string;
+
+const CLAUDE_CODE = ProviderConfig.parse({ id: "claude", kind: "claude-code" });
+
+/** Motor Claude Code con un `query` falso que llama a las herramientas por MCP, un paso del guion por turno. */
+function claudeCodeScripted(steps: Call[][], replies: { isError: boolean; text: string }[] = []): Engine {
+  if (CLAUDE_CODE.kind !== "claude-code") throw new Error("se esperaba claude-code");
+  const scripts = steps.map(
+    (calls) =>
+      async function* (t: FakeTurn) {
+        yield msg.init();
+        for (const call of calls) {
+          if ("text" in call) yield msg.text(call.text);
+          else replies.push(await t.callTool(call.tool, call.input));
+        }
+        yield msg.assistant("msg_1");
+        yield msg.success();
+      },
+  );
+  return claudeCodeEngine(CLAUDE_CODE, MODEL_REF.model, { query: fakeQuery(scripts).query, tmpDir: engineTmp });
+}
+
+/** La prueba del invariante corre con cada motor (§12.7.6 E1). */
+const ENGINES: [string, (steps: Call[][]) => MockLanguageModelV4 | Engine][] = [
+  ["ai-sdk", (steps) => scripted(steps)],
+  ["claude-code", (steps) => claudeCodeScripted(steps)],
+];
 
 async function git(...args: string[]): Promise<string> {
   return (await run("git", args, { cwd: dir })).stdout;
@@ -94,14 +124,14 @@ async function setMode(mode: "comment" | "write"): Promise<void> {
 
 async function turn(
   input: TurnInput,
-  model: MockLanguageModelV4,
+  model: MockLanguageModelV4 | Engine,
   extra: { config?: AppConfig; modelRef?: ModelRef; signal?: AbortSignal; onEvent?: (e: TurnEvent) => void; toolHandlers?: typeof toolHandlers } = {},
 ) {
   const events: TurnEvent[] = [];
   const result = await runTurn({
     repo,
     input,
-    engine: engineFor(model, extra.config ?? CONFIG, extra.modelRef ?? MODEL_REF),
+    engine: model instanceof MockLanguageModelV4 ? engineFor(model, extra.config ?? CONFIG, extra.modelRef ?? MODEL_REF) : model,
     modelRef: extra.modelRef ?? MODEL_REF,
     config: extra.config ?? CONFIG,
     signal: extra.signal,
@@ -120,6 +150,7 @@ function ofType<T extends TurnEvent["type"]>(events: TurnEvent[], type: T): Extr
 
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "maca-turn-"));
+  engineTmp = await mkdtemp(join(tmpdir(), "maca-turn-engine-"));
   repo = await openNotesRepo({ dir, user: USER, autosaveCommitSeconds: 3600 });
   await repo.createNote(NOTE, TEXT);
 });
@@ -127,6 +158,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await repo.close().catch(() => undefined);
   await rm(dir, { recursive: true, force: true });
+  await rm(engineTmp, { recursive: true, force: true });
 });
 
 describe("runTurn en modo comentar", () => {
@@ -165,9 +197,9 @@ describe("runTurn en modo comentar", () => {
     expect(events.at(-1)).toMatchObject({ type: "turn.end", status: "ok" });
   });
 
-  it("AC2b: herramientas de edición forzadas en modo comentar -> invariant_violation, sin commit", async () => {
+  it.each(ENGINES)("AC2b (%s): herramientas de edición forzadas en modo comentar -> invariant_violation, sin commit", async (_engine, script) => {
     const headBefore = await head();
-    const model = scripted([[{ tool: "replace", input: { old_text: "El perro", new_text: "El lobo" } }]]);
+    const model = script([[{ tool: "replace", input: { old_text: "El perro", new_text: "El lobo" } }]]);
 
     const { result, events } = await turn({ action: "review", path: NOTE }, model, {
       toolHandlers: (_mode, state, emit) => toolHandlers("write", state, emit),
@@ -177,6 +209,31 @@ describe("runTurn en modo comentar", () => {
     expect(ofType(events, "error")).toEqual([expect.objectContaining({ code: "invariant_violation" })]);
     expect(await head()).toBe(headBefore);
     expect(await onDisk(NOTE)).toBe(TEXT);
+    expect(await git("status", "--porcelain")).toBe("");
+  });
+
+  it("E1 (claude-code): replace en modo comentar responde tool_not_allowed y el .md no cambia", async () => {
+    const before = sha256(await onDisk(NOTE));
+    const headBefore = await head();
+    const replies: { isError: boolean; text: string }[] = [];
+    const engine = claudeCodeScripted([
+      [
+        { tool: "comment", input: { quote: "El gato negro", kind: "question", body: "¿Por qué negro?" } },
+        { tool: "replace", input: { old_text: "El perro", new_text: "El lobo" } },
+      ],
+    ], replies);
+
+    const { result, events } = await turn({ action: "review", path: NOTE }, engine);
+
+    expect(replies.map((reply) => reply.isError)).toEqual([false, true]);
+    expect(replies[1]?.text).toMatch(/^tool_not_allowed/);
+    const replaceResult = ofType(events, "tool.result").find((e) => e.name === "replace");
+    expect(replaceResult).toMatchObject({ ok: false, error: expect.stringMatching(/^tool_not_allowed/) });
+    expect(result.status).toBe("ok");
+    expect(sha256(await onDisk(NOTE))).toBe(before);
+    expect((await git("rev-list", "--count", `${headBefore}..HEAD`)).trim()).toBe("1");
+    const touched = (await git("show", "--name-only", "--format=", "HEAD")).trim().split("\n");
+    expect(touched).toEqual([`${META}/comments.json`]);
     expect(await git("status", "--porcelain")).toBe("");
   });
 

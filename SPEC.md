@@ -877,7 +877,7 @@ export function generationSettings(provider: ProviderConfig, params: GenerationP
 
 ### 12.7 Motor Claude Code
 
-**Estado: interfaz fijada el 2026-12-03 y corregida con el spike 041 (`docs/engine/claude-code-spike.md`, SDK 0.3.335). La interfaz `Engine` y `aiSdkEngine` están implementadas (043); el motor Claude Code, no.** El principio está confirmado en S4 y S1 (corre en el host).
+**Estado: interfaz fijada el 2026-12-03 y corregida con el spike 041 (`docs/engine/claude-code-spike.md`, SDK 0.3.335). La interfaz `Engine` y `aiSdkEngine` están implementadas (043); el motor Claude Code también (045); falta conectarlo con `chooseEngine` (046).** El principio está confirmado en S4 y S1 (corre en el host).
 
 **Idea.** El diff es el disparador y Claude decide si responde. El ciclo del buddy no cambia (§9.4: commit del autosave, umbral, enfriamiento y portero opcional Laya, §16). Lo que cambia es quién piensa. Hoy `runTurn` llama a `streamText` con un `LanguageModel`. Con este cambio llama a un **motor** (`Engine`), y hay dos: el actual sobre el AI SDK y uno nuevo sobre el Claude Agent SDK. Todo lo demás del turno es común: el mutex, la copia en memoria (S12), la validación de las herramientas, el commit único y la consolidación.
 
@@ -993,7 +993,7 @@ import { createSdkMcpServer, query, tool } from "@anthropic-ai/claude-agent-sdk"
 export function claudeCodeEngine(
   provider: Extract<ProviderConfig, { kind: "claude-code" }>,
   model: string,
-  deps?: { query?: typeof query; now?: () => number }, // inyectables para pruebas
+  deps?: { query?: typeof query; now?: () => number; tmpDir?: string }, // inyectables para pruebas
 ): Engine;
 ```
 
@@ -1012,6 +1012,7 @@ query({
     permissionMode: "dontAsk",   // segunda barrera: nunca pregunta
     settingSources: [],          // no carga CLAUDE.md, hooks, skills ni plugins del usuario
     strictMcpConfig: true,       // no carga los conectores de claude.ai de la cuenta (041 §1)
+    persistSession: false,       // no guarda la conversación (con el texto de la nota) en los proyectos de Claude Code
     cwd: sessionDir,             // carpeta vacía propia (os.tmpdir()/maca-claude/<hash>); nunca el vault
     includePartialMessages: true,// para text.delta
     env: process.env,
@@ -1028,7 +1029,7 @@ Reglas de la sesión:
 3. **Un turno = un mensaje.** `runTurn` empuja `{ type: "user", message: { role: "user", content: turn.prompt }, parent_tool_use_id: null }` al `inbox` y consume mensajes hasta el siguiente `SDKResultMessage`. Traducción a eventos de §6:
    - `stream_event` con `event.type: "content_block_delta"` y `event.delta.type: "text_delta"` → `text.delta` con `delta.text`. Se ignoran los `stream_event` con `parent_tool_use_id` distinto de `null`. El razonamiento no se emite: Claude Code no lo entrega legible.
    - Uso de `mcp__maca__<tool>` → `tool.call` y `tool.result`, emitidos por el handler (12.7.3).
-   - `SDKResultMessage` con `subtype: "success"` → fin del turno. `usage` sale de `result.usage` (`input_tokens`, `output_tokens`). `requests` es el número de `SDKAssistantMessage` del turno. `total_cost_usd` se ignora: es una estimación y no aplica a la suscripción.
+   - `SDKResultMessage` con `subtype: "success"` → fin del turno. `usage` sale de `result.usage` (`input_tokens`, `output_tokens`). `requests` es el número de respuestas del modelo del turno: los `message.id` distintos de los `SDKAssistantMessage` sin `error` (con mensajes parciales, una respuesta llega en varios `SDKAssistantMessage`, uno por bloque). `total_cost_usd` se ignora: es una estimación y no aplica a la suscripción.
    - `SDKResultMessage` con `is_error: true`, o un `SDKAssistantMessage` con `error` → `EngineError` (ver 7). Ojo: un fallo de API llega como `subtype: "success"` **con** `is_error: true` (041 §3).
    - `init` se repite en cada turno; se usa solo para la verificación de aislamiento.
 4. **Límite de pasos.** El handler cuenta las llamadas del turno. Al pasar de `maxSteps`, responde `isError: true` con «límite de pasos alcanzado» y el motor llama a `interrupt()`. El turno termina `ok` con lo que ya se aplicó.
@@ -1056,7 +1057,7 @@ Reglas de la sesión:
 | E4 | Inactividad y límite de sesiones | Con `now` falso: tras `sessionIdleMinutes` la sesión se cierra. Con `maxSessions: 2` y tres notas, se cierra la menos usada |
 | E5 | Abortar deja la sesión viva | Abortar a mitad de turno → `interrupt()` llamado; el `result` falso `error_during_execution` / `aborted_streaming` da turno `aborted`, no error; sin escritura a disco; el siguiente turno usa la misma sesión |
 | E6 | Errores | Con la secuencia real de 041 §3 (`assistant.error`, `result` `success` con `is_error`, excepción al iterar): `authentication_failed` y `ReferenceError` → `engine_unavailable`; `rate_limit` → `rate_limited`; `model_not_found` → `model_unsupported`. En todos, un solo `turn.end` `error` y la sesión cerrada |
-| E7 | Eventos | Un turno falso con texto en streaming y un `comment` produce `turn.start`, `text.delta`, `tool.call`, `tool.result`, `comment.created`, `usage`, `commit`, `turn.end` en ese orden |
+| E7 | Eventos | Un turno falso con texto en streaming y un `comment` produce `turn.start`, `text.delta`, `tool.call`, `comment.created`, `tool.result`, `usage`, `commit`, `turn.end` en ese orden |
 | E8 | Motor del AI SDK sin cambios | La suite actual pasa sin modificar sus expectativas |
 | E9 | Ninguna credencial en logs ni en la API | Con `ANTHROPIC_API_KEY=sk-test-SENTINEL` en el entorno, correr turnos (uno con error) y buscar `SENTINEL` como en AC11 → 0 apariciones |
 | E10 | Prueba real opcional | Marcada `@claude-code`; se corre a mano en una máquina con Claude Code y sesión iniciada: un `think` sobre una nota de prueba deja 0 a 2 comentarios y ningún cambio al `.md` |

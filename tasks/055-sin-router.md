@@ -2,7 +2,7 @@
 
 **Estado:** pendiente
 **Modelo asignado:** sonnet (cambia la decisión del buddy y borra rutas y config)
-**Historial:** —
+**Historial:** sonnet, intento 1: PASS con un desvío de SPEC §9.4; feedback abajo.
 **Plan:** `/mnt/project-files/maca/propuesta-simplificar-riddled.md`. Fernando eligió el 2026-12-03 conservar el router Laya como portero opcional, sin opciones en la interfaz.
 
 ## Objetivo
@@ -36,3 +36,9 @@ Que Maca esté siempre leyendo: sin router configurado, el modelo decide si come
 ## Fuera de alcance
 
 - La interfaz (056). Pasar el buddy a una sesión viva de Claude Code.
+
+## Feedback del líder (ronda 1)
+
+Intento 1 (sonnet, rama `task/055-sin-router` @ 945f723): casi listo. Un cambio:
+
+- Sin router, `decide` devuelve una decisión inventada (`how: "sugerir"`, `confidence: 1`) y se publica como `buddy.decision`. SPEC §9.4 dice que `buddy.decision` se publica solo con router. Sin router: ningún aviso publica `buddy.decision` (tampoco los que callan por turno en curso, cambio pequeño o enfriamiento), se corre `think` sin `hint` y no se registra decisión. Quita el relleno de `how`; modela el veredicto sin router de forma que el tipo no obligue a inventar campos. Agrega una prueba: sin router, `publish` no recibe ningún `buddy.decision`.

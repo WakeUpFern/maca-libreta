@@ -23,7 +23,7 @@ export type TurnState = {
 
 const MAX_LAYOUT_REJECTIONS = 2;
 
-class ToolFailure extends Error {
+export class ToolFailure extends Error {
   constructor(
     readonly code: string,
     message: string,
@@ -34,7 +34,16 @@ class ToolFailure extends Error {
 }
 
 type Emit = (e: TurnEvent) => void;
-type ToolName = keyof typeof toolSchemas;
+export type ToolName = keyof typeof toolSchemas;
+
+export type ToolHandler = {
+  name: ToolName;
+  description: string;
+  schema: z.ZodObject<z.ZodRawShape>;
+  /** Valida `input` con `schema`, emite tool.call y tool.result y aplica sobre TurnState. Lanza ToolFailure. */
+  run(input: unknown, callId: string): unknown;
+};
+export type ToolHandlers = ToolHandler[];
 
 const TOOLS_BY_MODE: Record<ToolMode, readonly ToolName[]> = {
   comment: ["read_note", "comment", "reply_comment", "draw"],
@@ -84,33 +93,11 @@ function edit(state: TurnState, emit: Emit, op: EditOp): { ok: true } {
   return { ok: true };
 }
 
-/** Herramientas del AI SDK para el modo dado (§7.3). Operan sobre el estado en memoria del turno. */
-export function buildTools(mode: ToolMode, state: TurnState, emit: Emit): ToolSet {
-  function define<S extends z.ZodType>(
-    name: ToolName,
-    inputSchema: S,
-    run: (input: z.infer<S>) => unknown,
-  ) {
-    return tool({
-      description: DESCRIPTIONS[name],
-      inputSchema,
-      execute: async (input: z.infer<S>, { toolCallId }) => {
-        emit({ type: "tool.call", turnId: state.turnId, callId: toolCallId, name, input: withoutSvg(input) });
-        try {
-          const output = run(input);
-          emit({ type: "tool.result", turnId: state.turnId, callId: toolCallId, name, ok: true });
-          return output;
-        } catch (error) {
-          const message = error instanceof Error ? error.message : String(error);
-          emit({ type: "tool.result", turnId: state.turnId, callId: toolCallId, name, ok: false, error: message });
-          throw error;
-        }
-      },
-    });
-  }
+type Runners = { [K in ToolName]: (input: z.infer<(typeof toolSchemas)[K]>) => unknown };
 
-  const all = {
-    read_note: define("read_note", toolSchemas.read_note, () => ({
+function runners(state: TurnState, emit: Emit): Runners {
+  return {
+    read_note: () => ({
       content: state.content,
       comments: state.comments
         .filter((comment) => comment.status === "open")
@@ -120,9 +107,9 @@ export function buildTools(mode: ToolMode, state: TurnState, emit: Emit): ToolSe
           quote: comment.anchor.exact,
           thread: comment.thread.map(({ author, body }) => ({ author, body })),
         })),
-    })),
+    }),
 
-    comment: define("comment", toolSchemas.comment, (input) => {
+    comment: (input) => {
       const range = locate(state, input.quote);
       const at = now();
       const comment: Comment = {
@@ -139,9 +126,9 @@ export function buildTools(mode: ToolMode, state: TurnState, emit: Emit): ToolSe
       state.tally.comments++;
       emit({ type: "comment.created", turnId: state.turnId, comment: { ...comment, range } });
       return { id: comment.id };
-    }),
+    },
 
-    reply_comment: define("reply_comment", toolSchemas.reply_comment, (input) => {
+    reply_comment: (input) => {
       const target = state.comments.find((comment) => comment.id === input.commentId);
       if (!target) throw new ToolFailure("comment_not_found", `no hay un comentario ${input.commentId}`);
       const message = { author: state.author, body: input.body, at: now() };
@@ -151,9 +138,9 @@ export function buildTools(mode: ToolMode, state: TurnState, emit: Emit): ToolSe
       state.tally.replies++;
       emit({ type: "comment.replied", turnId: state.turnId, commentId: target.id, message });
       return { ok: true };
-    }),
+    },
 
-    draw: define("draw", toolSchemas.draw, (input) => {
+    draw: (input) => {
       const range = locate(state, input.quote);
       const clean = sanitizeSvg(input.svg);
       if (!clean.ok) throw new ToolFailure(clean.code, "el SVG no tiene trazos válidos tras sanitizarlo");
@@ -184,17 +171,79 @@ export function buildTools(mode: ToolMode, state: TurnState, emit: Emit): ToolSe
       state.sanitizedSvgs.set(id, clean.svg);
       state.tally.drawings++;
       return { id };
-    }),
+    },
 
-    replace: define("replace", toolSchemas.replace, (input) => edit(state, emit, { op: "replace", ...input })),
-    insert_after: define("insert_after", toolSchemas.insert_after, (input) =>
-      edit(state, emit, { op: "insert_after", ...input }),
-    ),
-    insert_before: define("insert_before", toolSchemas.insert_before, (input) =>
-      edit(state, emit, { op: "insert_before", ...input }),
-    ),
-    delete: define("delete", toolSchemas.delete, (input) => edit(state, emit, { op: "delete", ...input })),
-  } satisfies Record<ToolName, unknown>;
+    replace: (input) => edit(state, emit, { op: "replace", ...input }),
+    insert_after: (input) => edit(state, emit, { op: "insert_after", ...input }),
+    insert_before: (input) => edit(state, emit, { op: "insert_before", ...input }),
+    delete: (input) => edit(state, emit, { op: "delete", ...input }),
+  };
+}
 
-  return Object.fromEntries(TOOLS_BY_MODE[mode].map((name) => [name, all[name]]));
+/** Envuelve una herramienta: valida, emite tool.call y tool.result y ejecuta la lógica. */
+function handler<K extends ToolName>(
+  name: K,
+  run: Runners[K],
+  state: TurnState,
+  emit: Emit,
+): ToolHandler {
+  const schema = toolSchemas[name];
+  return {
+    name,
+    description: DESCRIPTIONS[name],
+    schema,
+    run(input: unknown, callId: string): unknown {
+      emit({ type: "tool.call", turnId: state.turnId, callId, name, input: withoutSvg(input) });
+      try {
+        const parsed = schema.safeParse(input);
+        if (!parsed.success) {
+          const detail = parsed.error.issues.map((issue) => `${issue.path.join(".") || "entrada"}: ${issue.message}`);
+          throw new ToolFailure("invalid_input", detail.join("; "));
+        }
+        // safeParse con un esquema genérico K devuelve la unión de todos; el tipo correcto es el de K.
+        const output = run(parsed.data as Parameters<Runners[K]>[0]);
+        emit({ type: "tool.result", turnId: state.turnId, callId, name, ok: true });
+        return output;
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        emit({ type: "tool.result", turnId: state.turnId, callId, name, ok: false, error: message });
+        throw error;
+      }
+    },
+  };
+}
+
+/** Herramientas del modo dado (§7.3), en el orden de TOOLS_BY_MODE. Operan sobre el estado en memoria del turno. */
+export function toolHandlers(mode: ToolMode, state: TurnState, emit: Emit): ToolHandlers {
+  const run = runners(state, emit);
+  const all: { [K in ToolName]: ToolHandler } = {
+    read_note: handler("read_note", run.read_note, state, emit),
+    comment: handler("comment", run.comment, state, emit),
+    reply_comment: handler("reply_comment", run.reply_comment, state, emit),
+    draw: handler("draw", run.draw, state, emit),
+    replace: handler("replace", run.replace, state, emit),
+    insert_after: handler("insert_after", run.insert_after, state, emit),
+    insert_before: handler("insert_before", run.insert_before, state, emit),
+    delete: handler("delete", run.delete, state, emit),
+  };
+  return TOOLS_BY_MODE[mode].map((name) => all[name]);
+}
+
+/** Herramientas del AI SDK a partir de sus manejadores. */
+export function toAiSdkTools(handlers: ToolHandlers): ToolSet {
+  return Object.fromEntries(
+    handlers.map((h) => [
+      h.name,
+      tool({
+        description: h.description,
+        inputSchema: h.schema,
+        execute: async (input: unknown, { toolCallId }) => h.run(input, toolCallId),
+      }),
+    ]),
+  );
+}
+
+/** Herramientas del AI SDK para el modo dado (§7.3). */
+export function buildTools(mode: ToolMode, state: TurnState, emit: Emit): ToolSet {
+  return toAiSdkTools(toolHandlers(mode, state, emit));
 }

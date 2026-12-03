@@ -19,6 +19,7 @@ export class HttpError extends Error {
 const REPO_STATUS: Record<string, number> = {
   not_found: 404,
   already_exists: 409,
+  note_exists: 409,
   hash_mismatch: 409,
   turn_in_progress: 409,
   repo_busy: 409,

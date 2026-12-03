@@ -3,7 +3,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { CommentKind } from "../core/schemas";
 import { MacaError, type MacaClient } from "./client";
-import type { ExternalOp } from "./types";
+import type { ExternalOp } from "../core/agent/external";
 
 const ruta = z.string().min(1).describe("Ruta de la nota en la libreta, p. ej. `ideas/viaje.md`.");
 const cita = z

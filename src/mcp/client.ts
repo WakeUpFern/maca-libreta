@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { ExternalOp } from "./types";
+import type { ExternalOp } from "../core/agent/external";
 
 export class MacaError extends Error {
   constructor(

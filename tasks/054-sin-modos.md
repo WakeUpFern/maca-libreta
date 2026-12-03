@@ -1,6 +1,6 @@
 # 054 — Núcleo sin modos
 
-**Estado:** aprobado
+**Estado:** integrado (9c10a70)
 **Modelo asignado:** sonnet (toca esquemas, turno, motor Claude Code, API externa y pruebas a la vez)
 **Historial:** sonnet, intento 1: PASS. Revisión del líder; sin thermo-nuclear (pstack no instalado en esta máquina). La UI queda degradada hasta 056 (interruptor de modo decorativo; e2e con `PUT settings {mode}` los ajusta 056).
 **Plan:** `/mnt/project-files/maca/propuesta-simplificar-riddled.md`

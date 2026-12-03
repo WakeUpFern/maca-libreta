@@ -38,6 +38,10 @@ Exponer por HTTP lo que un agente externo puede hacer, protegido contra llamadas
 - `GET /api/agent/search?q=` vacío → `{ hits: [] }`.
 - `pnpm typecheck` y `pnpm test` en verde.
 
+## Además
+
+- Reemplaza `src/mcp/types.ts` (copia local de `ExternalOp` hecha en 052) por el `ExternalOp` exportado de `src/core/agent/external.ts`, y borra ese archivo.
+
 ## Fuera de alcance
 
 - El servidor MCP (052) y cambios a las rutas existentes de §5.

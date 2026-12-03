@@ -1,8 +1,8 @@
 # 052 — Servidor MCP por stdio
 
-**Estado:** en curso
+**Estado:** aprobado
 **Modelo asignado:** sonnet (proceso nuevo con cliente HTTP, validación y manejo de errores)
-**Historial:** intento 1 con worker-sonnet (2026-12-03)
+**Historial:** intento 1 con worker-sonnet (2026-12-03): aprobado, rama task/052-servidor-mcp (029472f). Supuestos aceptados: `editar.operacion` usa los nombres de §7 (`replace`, `insert_after`, `insert_before`, `delete`); `comentar` lleva `sugerencia` opcional; `crear_nota` recibe `ruta` y `texto`. `ExternalOp` quedó duplicado en `src/mcp/types.ts`; lo resuelve 051.
 **Plan:** `SPEC.md` §17.5 y supuesto S28
 
 ## Objetivo

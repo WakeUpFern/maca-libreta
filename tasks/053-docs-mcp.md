@@ -1,8 +1,8 @@
 # 053 — README: conectar Claude al MCP de Maca
 
-**Estado:** pendiente
+**Estado:** en curso
 **Modelo asignado:** haiku (documentación con contenido dado)
-**Historial:** —
+**Historial:** intento 1 con worker-haiku (2026-12-03)
 **Plan:** `SPEC.md` §17
 
 ## Objetivo

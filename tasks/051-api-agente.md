@@ -1,8 +1,8 @@
 # 051 — API del agente `/api/agent/*`
 
-**Estado:** en curso
+**Estado:** aprobado
 **Modelo asignado:** sonnet (cinco rutas con validación, guardia de origen y traducción de errores)
-**Historial:** intento 1 con worker-sonnet (2026-12-03)
+**Historial:** intento 1 con worker-sonnet (2026-12-03): aprobado, rama task/051-api-agente (f223273). Aceptado fuera del contexto: `note_exists: 409` en `REPO_STATUS` de `src/server/http.ts`.
 **Plan:** `SPEC.md` §17.4, supuestos S30 y S31
 
 ## Objetivo

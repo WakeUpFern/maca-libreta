@@ -1,6 +1,6 @@
 # 056 — Interfaz mínima
 
-**Estado:** pendiente depende de 054 y 055)
+**Estado:** pendiente (depende de 054 y 055)
 **Modelo asignado:** sonnet (varios componentes conectados)
 **Historial:** —
 **Plan:** `/mnt/project-files/maca/propuesta-simplificar-riddled.md`, guía `docs/diseno/guia-febacode.md`

@@ -1,6 +1,6 @@
 # 057 — SPEC y docs sin modos ni router
 
-**Estado:** pendiente va primero, CLAUDE.md pide actualizar SPEC antes del código)
+**Estado:** pendiente (va primero: CLAUDE.md pide actualizar SPEC antes del código)
 **Modelo asignado:** haiku (solo texto)
 **Historial:** —
 

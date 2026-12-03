@@ -42,6 +42,10 @@ Exponer por HTTP lo que un agente externo puede hacer, protegido contra llamadas
 
 - Reemplaza `src/mcp/types.ts` (copia local de `ExternalOp` hecha en 052) por el `ExternalOp` exportado de `src/core/agent/external.ts`, y borra ese archivo.
 
+- El cuerpo de `POST /api/agent/op` solo acepta las seis herramientas de `ExternalOp` (`comment`, `reply_comment`, `replace`, `insert_after`, `insert_before`, `delete`). `applyExternal` no filtra `draw` ni `read_note` por sí solo.
+- El `message` de un `ToolFailure` ya trae el prefijo `<code>: `. Quítalo en la respuesta 422 para que el MCP no muestre `quote_not_found: quote_not_found: …`.
+- `applyExternal` y `createNoteAsAgent` lanzan `InvalidPathError` con una ruta inválida: tradúcelo a 400 `invalid_path`.
+
 ## Fuera de alcance
 
 - El servidor MCP (052) y cambios a las rutas existentes de §5.

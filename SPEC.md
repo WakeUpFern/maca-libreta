@@ -899,6 +899,7 @@ z.object({
 ```
 
 - **Binario.** El SDK trae su propio binario de Claude Code (dependencia opcional por plataforma) y lo usa por defecto; no depende del `claude` del `PATH`. Maca usa ese binario incluido, así la versión queda fijada con el SDK en `package.json`. La sesión es la misma: el binario lee la configuración de Claude Code del usuario. El `claude` del `PATH` solo sirve para la heurística de S27 (la persona tiene Claude Code instalado).
+- En Ajustes (047) aparece como «Claude Code (tu suscripción)» y se puede elegir aunque `configured` sea false: se muestra un aviso permanente y el turno falla con `engine_unavailable`. Su esfuerzo se edita ahí y reemplaza a los parámetros de generación.
 - No tiene `apiKeyEnv`. La credencial la resuelve Claude Code: su propia sesión o `ANTHROPIC_API_KEY` en el entorno del servidor (§12.3). Maca no lee ninguna de las dos.
 - `GenerationParams` (§12.5) se ignora para `claude-code`: no hay `temperature` ni `topP`, y el razonamiento se controla con `effort`. `generationSettings` devuelve `{}` para este tipo.
 - **Config por defecto (supuesto S27).** Si `config.json` no existe y el arranque encuentra `claude` en el `PATH`, se crean dos proveedores, `claude-code` (id `"claude"`) y `ollama`, con `defaultModel = { provider: "claude", model: "claude-sonnet-5-5" }`. Si no lo encuentra, todo queda como hoy (solo `ollama`). Un `config.json` existente no se migra solo. Se elige Sonnet porque el buddy despierta seguido y gasta menos cuota que Opus; la persona lo cambia en Ajustes.

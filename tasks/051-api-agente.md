@@ -1,0 +1,43 @@
+# 051 — API del agente `/api/agent/*`
+
+**Estado:** pendiente
+**Modelo asignado:** sonnet (cinco rutas con validación, guardia de origen y traducción de errores)
+**Historial:** —
+**Plan:** `SPEC.md` §17.4, supuestos S30 y S31
+
+## Objetivo
+
+Exponer por HTTP lo que un agente externo puede hacer, protegido contra llamadas desde el navegador.
+
+## Contexto
+
+- `SPEC.md` §5 (formato de errores), §17.1, §17.4
+- `src/core/agent/external.ts` (049), `src/core/search.ts` (050)
+- `src/server/http.ts` (`route`, `json`, `HttpError`), `src/app/api/notes/route.ts` y `src/app/api/note/route.ts` (estilo de las rutas)
+
+## Interfaz exacta
+
+- `src/server/agent-guard.ts`: `export function requireAgent(request: Request): string`. Devuelve el nombre del header `X-Maca-Agent` si cumple `^[a-z0-9][a-z0-9-]{0,31}$`. Lanza `HttpError(403, "agent_required", …)` si falta o no es válido, y `HttpError(403, "origin_forbidden", …)` si la petición trae el header `Origin`.
+- Rutas nuevas en `src/app/api/agent/` (`runtime = "nodejs"`), tal cual §17.4:
+  - `notes/route.ts`: `GET` (con `mode` de cada nota) y `POST` (`createNoteAsAgent`, 201; 409 `note_exists`).
+  - `note/route.ts`: `GET`.
+  - `search/route.ts`: `GET` (`q` obligatorio, `limit` opcional).
+  - `op/route.ts`: `POST` (`ExternalOp` validado con un `z.discriminatedUnion` armado con `toolSchemas`; `ok: false` → 422 con `{ error: { code, message } }`).
+- Las cinco llaman a `requireAgent` antes que nada.
+- El nombre del agente sale del header y es el autor del commit (S30).
+
+## Criterios de aceptación
+
+`tests/api/agent.test.ts`, con el estilo de `tests/api/helpers.ts`:
+
+- X5: sin header → 403 `agent_required`; header inválido → 403; con `Origin` → 403 `origin_forbidden`, también con el header de agente presente.
+- X1 por HTTP: `op` `replace` en modo comentar → 422 `tool_not_allowed` y el `.md` igual.
+- X2 por HTTP: `op` `comment` → 200 con `sha`; `git log -1 --format=%an` es el nombre del header.
+- `GET /api/agent/note` solo trae comentarios `open` y `orphaned`.
+- `POST /api/agent/notes` con ruta existente → 409; con ruta inválida (`../x.md`) → 400 `invalid_path`.
+- `GET /api/agent/search?q=` vacío → `{ hits: [] }`.
+- `pnpm typecheck` y `pnpm test` en verde.
+
+## Fuera de alcance
+
+- El servidor MCP (052) y cambios a las rutas existentes de §5.

@@ -21,6 +21,8 @@ Estado: **aprobado (fase 1).** Las decisiones de la sección 1 marcadas como *co
 13. [Seguridad y secretos](#13-seguridad-y-secretos)
 14. [Plan de pruebas](#14-plan-de-pruebas)
 15. [Plan de tickets para la fase 2](#15-plan-de-tickets-para-la-fase-2)
+16. [Router del buddy](#16-router-del-buddy)
+17. [MCP externo](#17-mcp-externo)
 
 ---
 
@@ -1067,7 +1069,7 @@ Reglas de la sesión:
 
 Los puntos abiertos se respondieron con el SDK real; el detalle y la salida literal están en `docs/engine/claude-code-spike.md`. Queda sin probar: el valor `rate_limit` (no se puede forzar), `accountInfo()` con `ANTHROPIC_API_KEY` y el binario incluido del SDK con la sesión del host (el spike usó el `claude` del host). Los dos últimos se verifican en 046 y en E10.
 
-**Fuera de esta sección:** el servidor MCP **externo**, para que Claude, desde cualquier lado, lea y escriba en la libreta. Es otra pieza, con su propia sección cuando toque.
+**Fuera de esta sección:** el servidor MCP **externo** (§17).
 
 ## 13. Seguridad y secretos
 
@@ -1181,6 +1183,16 @@ La interfaz (011–015) sigue `docs/diseno/guia-febacode.md`.
 | 047 | Ajustes: proveedor Claude Code | Sonnet | 046 | 048 |
 | 048 | README: correr en el host con Claude Code | Haiku | 044 | 045, 046, 047 |
 
+**MCP externo (propuesta 2026-12-03).** Implementa §17. Tickets en `tasks/049` a `tasks/053`. Los supuestos S28–S31 se confirman antes de lanzar.
+
+| # | Ticket | Modelo inicial | Depende de | Paralelo con |
+| --- | --- | --- | --- | --- |
+| 049 | `applyExternal` y `commitTurnState` | Opus (flujo de commits, invariante) | — | 050, 052 |
+| 050 | `searchNotes` | Haiku | — | 049, 052 |
+| 051 | API del agente `/api/agent/*` con guardia de origen | Sonnet | 049, 050 | 052 |
+| 052 | Servidor MCP por stdio | Sonnet | — (contrato de §17.4) | 049, 050, 051 |
+| 053 | README: conectar Claude al MCP | Haiku | 052 | — |
+
 ## 16. Router del buddy
 
 `src/core/router/` decide si Maca interviene tras un cambio guardado. Cuándo se llama y qué pasa después lo decide el buddy (§9.4, ticket 038): solo tras un commit del temporizador de autosave, con la proactividad activada (`AppConfig.buddy.enabled`), sin turno en curso, con 40 caracteres cambiados o más y fuera del enfriamiento de la nota. Si dice que sí, el buddy corre un turno `think` con `hint: how`.
@@ -1193,3 +1205,101 @@ La interfaz (011–015) sigue `docs/diseno/guia-febacode.md`.
 - **Config.** `AppConfig.router = { kind: "off" | "laya" | "jev" (default "off"), threshold: 0.5–0.99 (default 0.6), timeoutMs? }`. URL y key salen de `MACA_ROUTER_URL` y `MACA_ROUTER_KEY`, nunca del config. `routerFromConfig` devuelve `null` si está apagado, falta la URL, o falta la key con `jev`.
 - **Proactividad.** `AppConfig.buddy = { enabled (default false), cooldownMinutes (default 10) }`, editable con `PUT /api/config`. Las decisiones llegan a la interfaz por `GET /api/buddy/events?path=` (§9.4).
 - **Secretos.** La key no sale en logs, en `reason` ni en `raw` (`redact`).
+
+## 17. MCP externo
+
+**Estado: propuesta del 2026-12-03, sin implementar.** Supuestos S28–S31, pendientes de que Fernando los confirme.
+
+**Idea.** Es el otro sentido de §12.7: que Claude, desde cualquier lado (Claude Code en otra carpeta, Claude Desktop), lea y escriba en tu libreta. Maca expone un servidor MCP local. El agente usa su propia suscripción y Maca no llama a ningún modelo para esto.
+
+### 17.1 Supuestos
+
+| # | Pregunta | Decisión (supuesto) | Por qué |
+| --- | --- | --- | --- |
+| S28 | ¿Cómo se conecta el agente? | Servidor MCP por **stdio** (`pnpm mcp`), que el agente lanza como proceso hijo. No habla con el vault: llama a la API HTTP de Maca en `MACA_URL` (default `http://127.0.0.1:3000`). Si Maca no está corriendo, cada herramienta responde con un error que lo dice. | El servidor de Maca es el único que escribe en el vault (mutex S9, autosave, commits). Abrir el vault desde un segundo proceso rompería esa garantía. |
+| S29 | ¿Qué puede hacer el agente? | Leer, buscar, comentar, responder hilos y crear notas en cualquier nota. **Editar** solo en notas en modo escribir. En modo comentar, el `.md` nunca cambia (el mismo invariante, con las mismas herramientas de §7.3). No borra, no renombra, no revierte y no toca la config, la memoria ni los ajustes de las notas. | Mismas reglas que el agente interno. Lo destructivo se queda en la interfaz. |
+| S30 | ¿Con qué autor? | Cada escritura es un commit propio con autor `<MACA_AGENT_NAME> <ai@local>` (default `claude-externo`), igual que un turno de IA (§9). Se revierte con un clic como cualquier turno. | Que el historial distinga al agente de ti y del agente interno. |
+| S31 | ¿Quién puede llamar la API del agente? | Las rutas `/api/agent/*` exigen el header `X-Maca-Agent: <nombre>` (mismo patrón que `MACA_AGENT_NAME`) y rechazan con 403 toda petición que traiga un header `Origin`. Sin token: el servidor solo escucha en `127.0.0.1` (§13). | El header propio obliga a un preflight CORS que el servidor no aprueba, así que una página web abierta en el navegador no puede llamar estas rutas. Un proceso local ya tiene acceso al vault de todos modos. |
+
+### 17.2 Operación externa (`src/core/agent/external.ts`)
+
+Un turno sin modelo: misma copia en memoria (S12), mismas herramientas (`toolHandlers`, §12.7.3) y mismo commit que `runTurn`.
+
+```ts
+export type ExternalOp =
+  | { tool: "comment"; input: z.infer<typeof toolSchemas.comment> }
+  | { tool: "reply_comment"; input: z.infer<typeof toolSchemas.reply_comment> }
+  | { tool: "replace" | "insert_after" | "insert_before" | "delete"; input: /* esquema de §7 de esa herramienta */ };
+
+export type ExternalResult =
+  | { ok: true; sha: string; output: unknown }      // output = lo que devolvió la herramienta (p. ej. { id } de comment)
+  | { ok: false; code: string; message: string };   // tool_not_allowed, quote_not_found, quote_ambiguous, comment_not_found, invalid_input, invariant_violation, note_not_found
+
+export async function applyExternal(args: {
+  repo: NotesRepo;
+  path: string;
+  op: ExternalOp;
+  agent: string;             // ya validado; autor del commit
+}): Promise<ExternalResult>;
+```
+
+- Corre dentro de `repo.withLock`, después de `flushUserChanges()`, igual que un turno. Si hay un turno en curso, espera al mutex (no falla con `turn_in_progress`).
+- El modo sale de `settings.json` de la nota: `toolHandlers(mode, …)`. Una herramienta de edición en modo comentar → `tool_not_allowed`, sin tocar nada.
+- Escribe y commitea con la misma función que `runTurn`: se extrae de `turn.ts` a `commitTurnState(repo, { path, state, loaded, author, message })`, con la misma barrera del invariante. Mensaje del commit: `maca(<agent>): <tool> en <path>`.
+- Una falla de la herramienta no escribe nada y no hace commit.
+- `createNoteAsAgent(repo, path, content, agent)` crea una nota con commit del agente (`maca(<agent>): crea <path>`); 409 `note_exists` si ya existe.
+
+### 17.3 Búsqueda (`src/core/search.ts`)
+
+```ts
+export type SearchHit = { path: string; line: number; snippet: string };
+export async function searchNotes(repo: NotesRepo, query: string, opts?: { limit?: number }): Promise<SearchHit[]>;
+```
+
+Busca la subcadena en el texto de todas las notas `.md` del vault, sin distinguir mayúsculas ni acentos (normalización NFD sin marcas diacríticas). Ignora `.meta/`, `.notes-app/` y `.git/`. Una entrada por línea que coincide, hasta `limit` (default 30, máx. 100), ordenadas por ruta y línea. `snippet`: la línea recortada a 200 caracteres alrededor de la coincidencia. Consulta vacía o de más de 200 caracteres → `[]`.
+
+### 17.4 API del agente
+
+Todas exigen `X-Maca-Agent` y rechazan `Origin` (S31). Errores con el formato de §5 (`{ error: { code, message } }`).
+
+| Ruta | Cuerpo | Respuesta |
+| --- | --- | --- |
+| `GET /api/agent/notes` | — | `{ notes: { path, updatedAt, mode }[] }` |
+| `GET /api/agent/note?path=` | — | `{ path, content, mode, comments: { id, kind, quote, status, thread: { author, body }[] }[] }` (solo `open` y `orphaned`) |
+| `GET /api/agent/search?q=&limit=` | — | `{ hits: SearchHit[] }` |
+| `POST /api/agent/op?path=` | `ExternalOp` | 200 `{ sha, output }`; 422 con el `code` de `ExternalResult` si la herramienta falla; 404 `note_not_found` |
+| `POST /api/agent/notes` | `{ path, content }` | 201 `{ path, sha }`; 409 `note_exists` |
+
+Validación con Zod en cada ruta. El cuerpo de `op` se valida con los esquemas de §7.
+
+### 17.5 Servidor MCP (`src/mcp/`)
+
+`pnpm mcp` (`tsx src/mcp/main.ts`) levanta un servidor MCP por stdio con `@modelcontextprotocol/sdk` (pasa a `dependencies`). Nombre del servidor: `maca-libreta`. Herramientas, con descripciones en español:
+
+| Herramienta | Llama a | Notas |
+| --- | --- | --- |
+| `listar_notas` | `GET /api/agent/notes` | Filtro opcional `carpeta` (prefijo), aplicado en el cliente |
+| `leer_nota` | `GET /api/agent/note` | Devuelve el texto, el modo y los comentarios abiertos |
+| `buscar` | `GET /api/agent/search` | |
+| `comentar` | `POST /api/agent/op` (`comment`) | `cita` literal y única, `tipo`, `texto` |
+| `responder` | `POST /api/agent/op` (`reply_comment`) | |
+| `editar` | `POST /api/agent/op` (`replace`, `insert_after`, `insert_before`, `delete`) | La descripción dice que solo funciona en notas en modo escribir |
+| `crear_nota` | `POST /api/agent/notes` | |
+
+- Cliente HTTP en `src/mcp/client.ts`, con `fetch` inyectable. Valida cada respuesta con Zod.
+- Errores: respuesta MCP con `isError: true` y un texto en español. Si Maca no responde: «Maca no está corriendo en <MACA_URL>. Ábrela con `pnpm start`.» Una respuesta 422 se pasa tal cual (`quote_not_found: …`) para que el agente corrija la cita.
+- `MACA_AGENT_NAME` se valida al arrancar (`^[a-z0-9][a-z0-9-]{0,31}$`). Si no es válido, el proceso termina con un mensaje claro.
+- No escribe nada en stdout fuera del protocolo. Los logs van a stderr.
+
+### 17.6 Criterios de aceptación
+
+| # | Criterio | Cómo |
+| --- | --- | --- |
+| X1 | Invariante del modo comentar | `applyExternal` con `replace` sobre una nota en modo comentar → `tool_not_allowed`; el `.md` idéntico byte por byte y sin commit nuevo. Vale también por la API (`POST /api/agent/op` → 422) |
+| X2 | Comentario externo | `comment` con cita válida → un commit con autor `<agent> <ai@local>` que solo toca `comments.json`; el comentario aparece en `GET /api/note` |
+| X3 | Edición en modo escribir | `replace` en una nota en modo escribir → un commit del agente con el cambio; revertible con `POST /api/revert` |
+| X4 | Mutex | Una operación externa durante un turno en curso espera a que termine y luego se aplica |
+| X5 | Guardia de origen | Sin `X-Maca-Agent` → 403; con `Origin` → 403 |
+| X6 | Búsqueda | Sin distinguir mayúsculas ni acentos; ignora `.meta/`; respeta `limit` |
+| X7 | MCP de punta a punta | Con un cliente MCP real (`@modelcontextprotocol/sdk` Client + transporte en memoria) contra el servidor MCP y un `fetch` falso: listar, leer, comentar; un 422 llega como `isError` con el mismo texto; con `fetch` que falla, el mensaje de «Maca no está corriendo» |
+| X8 | Prueba real opcional | Marcada `@mcp`: con Maca corriendo, `claude mcp add` y un pedido a Claude Code («comenta la nota X») deja un comentario con autor `claude-externo` |

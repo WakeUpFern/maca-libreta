@@ -1,8 +1,8 @@
 # 051 — API del agente `/api/agent/*`
 
-**Estado:** pendiente
+**Estado:** en curso
 **Modelo asignado:** sonnet (cinco rutas con validación, guardia de origen y traducción de errores)
-**Historial:** —
+**Historial:** intento 1 con worker-sonnet (2026-12-03)
 **Plan:** `SPEC.md` §17.4, supuestos S30 y S31
 
 ## Objetivo

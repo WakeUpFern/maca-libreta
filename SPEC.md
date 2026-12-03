@@ -33,11 +33,11 @@ Cada pregunta abierta de la descripción tiene aquí una decisión. Todas son **
 | S1 | ¿Dónde corre el MVP? | **Confirmado: Docker.** Se entrega `Dockerfile` y `docker-compose.yml`; el vault se monta como volumen y el puerto se publica solo en `127.0.0.1`. Para desarrollo sigue existiendo `pnpm dev`. | Preferencia de Fernando. El servidor necesita disco persistente y git del sistema, que la imagen incluye. |
 | S2 | ¿Un repo por usuario o por carpeta? | **Confirmado: modelo de vault como Obsidian.** El usuario elige una carpeta (el *vault*) y esa carpeta es un repo git con todas sus notas. Una instancia del servidor sirve un vault a la vez, fijado con `MACA_VAULT_DIR` (en Docker, el volumen montado en `/vault`). Si la carpeta no es repo, el servidor hace `git init` y un commit inicial. Cambiar de vault desde la interfaz queda para después. | Un solo historial, un solo lock, un solo remoto por vault. |
 | S3 | ¿Modo escribir edita directo o propone? | **Confirmado: edita directo.** Cada turno es un commit revertible con un clic. | Git ya da revisión y reversa. |
-| S4 | Proveedores | **Agnóstico.** El MVP trae dos tipos de proveedor: **compatible con OpenAI** (configurable con `baseURL` y el nombre de la variable de entorno de su key; sirve para NVIDIA NIM, DeepSeek, Qwen/DashScope, OpenRouter, OpenAI, etc.) y **Ollama**. Anthropic con API key es opcional. El Claude Agent SDK queda fuera del MVP. Qué proveedor usar en la práctica se investiga en otro hilo. | Fernando aún no decide proveedor; la capa no debe depender de esa decisión. |
+| S4 | Proveedores | **Confirmado (2026-12-03): motor intercambiable, Claude Code como motor principal.** Maca es una herramienta personal y open source, no un SaaS: quien la clona la instala en su máquina y usa el agente o modelo que ya paga. El motor por defecto es **Claude Code a través del Claude Agent SDK**, con la sesión que cada persona ya tiene iniciada en su Claude Code (Maca nunca ve ni guarda credenciales). Los proveedores **compatible con OpenAI** (NIM, DeepSeek, Qwen, OpenRouter, etc.), **Ollama** y Anthropic con API key siguen como alternativas en la misma capa. Detalle en [12.7](#127-motor-claude-code-propuesta). | El costo marginal es cero para quien ya paga una suscripción, y nadie depende de un servidor de Maca. Un motor intercambiable deja que cada quien use lo que tenga. |
 | S5 | Licencia | **Confirmado: MIT.** | Decisión de Fernando. |
 | S6 | Dirección visual | **Confirmado: guía de diseño de FEBAcode** (`docs/diseno/guia-febacode.md`): Manrope, tinta azul marino, un acento del logo, esquinas de 14 px, base neutra. Los tokens de la guía se vuelven variables CSS `--maca-*`. | Decisión de Fernando. |
 | S7 | Nombre "Maca Libreta" | Se usa como nombre de trabajo. La confirmación con el dueño de Mácara y la disponibilidad en GitHub, npm y dominio siguen **abiertas** y las resuelve Fernando. | Depende de una persona fuera del proyecto. |
-| S8 | Suscripciones de IA sin créditos de API | Ver [12.3](#123-suscripciones). El MVP no usa ninguna suscripción por OAuth. | No hay vía oficial. |
+| S8 | Suscripciones de IA sin créditos de API | Ver [12.3](#123-suscripciones). La suscripción de Claude se usa solo a través de Claude Code y el Agent SDK, con el login propio de Claude Code. Maca no implementa OAuth. | Es la vía que Anthropic ofrece para agentes locales; Maca no toca el token. |
 | S9 | Concurrencia | Un solo usuario y **un turno de IA a la vez por repo** (mutex en el servidor). | MVP de un usuario. |
 | S10 | Autosave | El cliente guarda el texto con debounce de 800 ms; el servidor agrupa en un commit tras **30 s** sin guardados o antes de cada turno de IA. | Valores de la descripción ("cada N segundos"); N configurable. |
 | S11 | Durante un turno de IA | En modo **escribir** el editor de esa nota queda de solo lectura hasta `turn.end`. En modo **comentar** el usuario puede seguir escribiendo. | El modo comentar no toca el `.md`, así que no hay carrera sobre el texto. |
@@ -760,6 +760,7 @@ Tras sanitizar, la herramienta `draw` corre `checkLayout(svg)`, que estima la ca
 | `openai-compatible` | `@ai-sdk/openai-compatible` | variable nombrada en `apiKeyEnv` | NVIDIA NIM `https://integrate.api.nvidia.com/v1`, DeepSeek `https://api.deepseek.com/v1`, Qwen (DashScope, modo compatible), OpenRouter `https://openrouter.ai/api/v1` | Sí (obligatorio) |
 | `ollama` | `@ai-sdk/openai-compatible` | — | `http://127.0.0.1:11434/v1`; en Docker, `http://host.docker.internal:11434/v1` | Sí (obligatorio) |
 | `anthropic` | `@ai-sdk/anthropic` | `ANTHROPIC_API_KEY` | — | Opcional |
+| `claude-code` | `@anthropic-ai/claude-agent-sdk` (no es AI SDK, §12.7) | sesión de Claude Code del usuario; ninguna en Maca | — | Motor por defecto (propuesta) |
 
 Los ejemplos de `baseURL` son orientativos: se verifican contra la documentación de cada proveedor al configurarlo. Requisito para cualquier modelo: tool calling y streaming. Si el modelo responde sin soportar herramientas, el turno termina con error `model_unsupported`.
 
@@ -771,15 +772,17 @@ Modelo efectivo de un turno = `settings.model ?? config.defaultModel`. El select
 
 ### 12.3 Suscripciones
 
-**Contexto.** No hay una forma oficial de usar una suscripción de IA de consumo (Claude Pro/Max, ChatGPT Plus/Pro) desde una app de terceros sin gastar créditos de API (investigación de Fernando).
+**Contexto.** Una app no puede llamar a la API con una suscripción de consumo (Claude Pro/Max, ChatGPT Plus/Pro). Lo que sí funciona es otro camino: que la app use el **agente local** de la persona (Claude Code) que ya tiene su propia sesión iniciada. Esto se inspiró en glamp, que tampoco guarda llaves de LLM: el trabajo lo hace el agente de cada quien.
 
 **Decisiones:**
 
+- Motor por defecto: **Claude Code vía Claude Agent SDK** ([12.7](#127-motor-claude-code-propuesta)). Cada persona inicia sesión con `claude` en su máquina. Maca solo lanza el SDK y no lee, copia ni guarda credenciales.
 - La app **no implementa OAuth propio** de Claude ni de ningún otro proveedor (regla de `CLAUDE.md`).
+- Maca es de uso personal y local. No se ofrece como servicio a terceros ni se comparte una suscripción entre personas.
 - **No se usa gptel.** El cliente final de Emacs es un plugin propio que habla con la API de este servidor; el agente vive en el servidor.
-- El costo se controla con el contador de tokens, proveedores baratos o gratuitos compatibles con OpenAI y Ollama local.
+- Para quien no tenga Claude Code siguen `openai-compatible` y `ollama`. El costo de esos proveedores se controla con el contador de tokens.
 
-**Pendiente:** elegir proveedor por defecto (NIM gratuito, créditos de DeepSeek o Qwen, agente en Google Colab, etc.). Se investiga en otro hilo; no cambia esta especificación porque todos entran como `openai-compatible` u `ollama`.
+**Pendiente:** verificar en los términos vigentes de Anthropic que usar el Agent SDK con el login de suscripción sirve para una herramienta personal instalada por cada persona. Si no sirviera, el motor `claude-code` pide `ANTHROPIC_API_KEY` y lo demás no cambia.
 
 ### 12.4 Variables de entorno
 
@@ -838,6 +841,24 @@ export function generationSettings(provider: ProviderConfig, params: GenerationP
 | `enabled` | `true` | `false`: `runTurn` no consolida y no hay llamada extra al modelo |
 | `model` | — | `ModelRef` del consolidador; sin él se usa el modelo de la nota (S25) |
 | `personaInGit` | `true` | `false`: `.notes-app/persona.md` va al `.gitignore` del vault y se escribe sin commitear |
+
+### 12.7 Motor Claude Code (propuesta)
+
+**Estado: propuesta del 2026-12-03.** El principio está confirmado en S4. La interfaz exacta se fija aquí antes de escribir tickets.
+
+**Idea.** El diff es el disparador y Claude decide si responde. El ciclo del buddy no cambia (§9.4: commit del autosave, umbral, enfriamiento y portero opcional Laya, §16). Lo que cambia es quién piensa: en lugar de `streamText` sobre un proveedor HTTP, el turno corre en Claude Code a través del Agent SDK.
+
+**Reglas que debe cumplir:**
+
+1. **SDK, no `claude -p` a mano.** Se usa `@anthropic-ai/claude-agent-sdk` desde `src/server/`. `src/core/` no lo importa.
+2. **Solo herramientas de Maca.** Las herramientas de §7 se exponen como servidor MCP en proceso (`createSdkMcpServer`). Las nativas de Claude Code (Edit, Write, Bash, Read del disco, WebFetch, etc.) quedan **apagadas** con la lista de herramientas permitidas. Claude lee la nota y la memoria solo con herramientas de Maca. El invariante del modo comentar (el `.md` no cambia) se prueba también con este motor.
+3. **Sesión por nota.** Una sesión en streaming por nota abierta, que recibe los diffs como mensajes. Se cierra tras N minutos sin actividad (supuesto: 15). Así no se paga el arranque en cada turno y Claude conserva el hilo de lo que viene pensando en esa nota. Los turnos explícitos (`explain`, `challenge`, etc.) pueden usar la misma sesión.
+4. **Ahorro de cuota.** Siguen el umbral de caracteres, el enfriamiento y Laya como portero. La suscripción tiene límites de uso, así que no cada guardado despierta a Claude.
+5. **Credenciales.** El SDK usa la sesión de Claude Code del usuario que corre el servidor. Maca no lee `~/.claude` ni lo registra en logs. `GET /api/providers` informa `configured` según si `claude` está instalado y con sesión, sin exponer nada más.
+6. **Dónde corre.** El SDK necesita el binario `claude` y la sesión del host. Con Docker (S1) hay que montar la configuración de Claude Code en el contenedor o correr el servidor en el host. **Abierto:** cuál de las dos. Para uso personal, correr en el host es lo más simple.
+7. **Errores.** Si `claude` no está instalado o sin sesión, el turno termina con un error nuevo, `engine_unavailable`, con mensaje en español. El límite de uso alcanzado termina en `rate_limited`.
+
+**Fuera de esta propuesta:** el servidor MCP **externo** para que Claude, desde cualquier lado, lea y escriba en la libreta. Es otra pieza, con su propia sección cuando toque.
 
 ## 13. Seguridad y secretos
 

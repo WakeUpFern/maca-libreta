@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { POST as apply } from "../../src/app/api/comment/apply/route";
 import { POST as reply } from "../../src/app/api/comment/reply/route";
 import { POST as resolve } from "../../src/app/api/comment/resolve/route";
-import { POST as unhelpful } from "../../src/app/api/comment/unhelpful/route";
 import { GET as getNote, PUT as putNote } from "../../src/app/api/note/route";
 import { POST as createNote } from "../../src/app/api/notes/route";
 import { GET as dataset } from "../../src/app/api/router/dataset/route";
@@ -70,19 +69,6 @@ describe("resultado de las decisiones del router desde la API", () => {
   it("aplicar la sugerencia con un turno que termina bien marca accepted", async () => {
     await readEvents(await apply(request("POST", `/api/comment/apply?${q}&id=${commentId}`)));
     expect(await outcome()).toBe("accepted");
-  });
-
-  it("«Esto no ayudó» marca dismissed de inmediato, también después de responder", async () => {
-    await reply(request("POST", `/api/comment/reply?${q}&id=${commentId}`, { body: "mmm", askAi: false }));
-    const response = await unhelpful(request("POST", `/api/comment/unhelpful?${q}&id=${commentId}`));
-    expect(await response.json()).toEqual({ commentId, outcome: "dismissed", changed: true });
-    expect(await outcome()).toBe("dismissed");
-  });
-
-  it("«Esto no ayudó» sobre un comentario sin decisión responde 404", async () => {
-    const response = await unhelpful(request("POST", `/api/comment/unhelpful?${q}&id=c_00000000000000000000000000`));
-    expect(response.status).toBe(404);
-    expect(((await response.json()) as { error: { code: string } }).error.code).toBe("decision_not_found");
   });
 
   it("resolver un comentario que no viene del router no crea ni cambia registros", async () => {

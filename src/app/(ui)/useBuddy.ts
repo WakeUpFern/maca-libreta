@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BuddyDecisionEventSchema, type TurnEvent, TurnEventSchema } from "../../core/agent/events";
 import type { Range } from "../../core/schemas";
-import { getBuddyDecisions, getConfig } from "./api";
-import { agregarDecision, type DecisionLista, EVENTO_CONFIG, rangoCambiado } from "./proactividad";
+import { getBuddyDecisions } from "./api";
+import { agregarDecision, type DecisionLista, rangoCambiado } from "./proactividad";
 
 /** Lo que dura como mínimo «Maca está leyendo…» para que un turno rápido no parpadee. */
 export const LECTURA_MINIMA_MS = 1500;
@@ -129,25 +129,7 @@ export function useBuddy({ path, activo, leerTexto, alEventoTurno, alTerminarTur
   return { leyendo: activo && leyendo, rango: activo ? rango : null, decisiones: activo ? decisiones : [], proactivos };
 }
 
-/** `AppConfig.buddy.enabled`, releído cuando Ajustes guarda. Mientras carga, o si falla, la proactividad cuenta como apagada. */
+/** Maca siempre lee (055); 056 quita este hook junto con el interruptor. */
 export function useProactividadActiva(): boolean {
-  const [activa, setActiva] = useState(false);
-  useEffect(() => {
-    let vigente = true;
-    const leer = () => {
-      getConfig().then(
-        (config) => {
-          if (vigente) setActiva(config.buddy.enabled);
-        },
-        () => undefined,
-      );
-    };
-    leer();
-    window.addEventListener(EVENTO_CONFIG, leer);
-    return () => {
-      vigente = false;
-      window.removeEventListener(EVENTO_CONFIG, leer);
-    };
-  }, []);
-  return activa;
+  return true;
 }

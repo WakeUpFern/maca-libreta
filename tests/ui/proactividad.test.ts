@@ -19,8 +19,8 @@ const config = AppConfig.parse({
 });
 
 describe("ajustes de la proactividad", () => {
-  it("viene apagada, con Laya y los valores por defecto", () => {
-    expect(camposProactividadDe(config)).toEqual({ enabled: false, router: "laya", umbral: 0.6, enfriamiento: "10" });
+  it("viene con Laya y los valores por defecto", () => {
+    expect(camposProactividadDe(config)).toEqual({ enabled: true, router: "laya", umbral: 0.6, enfriamiento: "10" });
   });
 
   it("al guardar el resultado pasa el esquema de la config y conserva el timeout", () => {
@@ -28,10 +28,9 @@ describe("ajustes de la proactividad", () => {
     const resultado = proactividadDesdeCampos(base, { enabled: true, router: "jev", umbral: 0.8, enfriamiento: "3" });
     expect(resultado).toEqual({
       ok: true,
-      buddy: { enabled: true, cooldownMinutes: 3 },
       router: { kind: "jev", threshold: 0.8, timeoutMs: 5000 },
     });
-    if (resultado.ok) expect(AppConfig.safeParse({ ...base, buddy: resultado.buddy, router: resultado.router }).success).toBe(true);
+    if (resultado.ok) expect(AppConfig.safeParse({ ...base, router: resultado.router }).success).toBe(true);
   });
 
   it("apagada y con el router en off, lo deja en off", () => {

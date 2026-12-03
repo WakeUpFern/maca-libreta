@@ -2,8 +2,8 @@ import type { BuddyDecisionEvent, BuddyEvent } from "../core/agent/events";
 import { memoryPathOf, PERSONA_PATH } from "../core/context-files";
 import { log as defaultLog } from "../core/log";
 import type { NotesRepo } from "../core/notes-repo";
-import { buildState, type DecisionLog, type DecisionRouter, type RouterDecision, routerFromConfig, SILENT } from "../core/router";
-import type { AppConfig, Range, TurnRequest } from "../core/schemas";
+import { type BuddyHow, buildState, type DecisionLog, type DecisionRouter, type RouterDecision, routerFromConfig } from "../core/router";
+import type { Range, TurnRequest } from "../core/schemas";
 import type { AppContext } from "./context";
 import { decisionLogOf } from "./decisions";
 import { frame } from "./sse";
@@ -14,13 +14,28 @@ export type CreatedComment = { id: string; passage: string };
 export type ThinkRequest = Extract<TurnRequest, { action: "think" }>;
 
 export const MIN_CHANGED_CHARS = 40;
+export const COOLDOWN_MINUTES = 10;
 const SELECTION_MAX = 4000;
 const KEEPALIVE_MS = 25_000;
 
 type Decision = Omit<BuddyDecisionEvent, "type" | "notePath">;
 type Publish = (notePath: string, event: BuddyEvent) => void;
 
-const quiet = (reason: string): Decision => ({ intervene: false, how: "callar", confidence: 0, reason });
+type Verdict = {
+  intervene: boolean;
+  reason: string;
+  /** Solo con router: lo que se publica como `buddy.decision`. */
+  decision?: Decision;
+  hint?: Exclude<BuddyHow, "callar">;
+  routed?: Routed;
+};
+type Routed = { state: string; answer: RouterDecision };
+
+const silence = (reason: string, withRouter: boolean): Verdict => ({
+  intervene: false,
+  reason,
+  ...(withRouter ? { decision: { intervene: false, how: "callar", confidence: 0, reason } } : {}),
+});
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -108,15 +123,14 @@ function largestChange(diff: string, content: string): { text: string; range: Ra
  */
 export function startBuddy(deps: {
   repo: NotesRepo;
-  router: DecisionRouter;
+  router: () => DecisionRouter | null;
   runThink: (req: ThinkRequest) => Promise<CreatedComment[] | void>;
   decisions?: DecisionLog;
-  config: () => Pick<AppConfig, "buddy">;
   publish?: Publish;
   now?: () => number;
   log?: typeof defaultLog;
 }): { onUserCommit(trigger: BuddyTrigger): void; stop(): void } {
-  const { repo, router } = deps;
+  const { repo } = deps;
   const now = deps.now ?? Date.now;
   const log = deps.log ?? defaultLog;
   const publish = deps.publish ?? buddyHub().publish;
@@ -125,7 +139,7 @@ export function startBuddy(deps: {
 
   const coolingDown = (notePath: string): boolean => {
     const last = lastIntervention.get(notePath);
-    return last !== undefined && now() - last < deps.config().buddy.cooldownMinutes * 60_000;
+    return last !== undefined && now() - last < COOLDOWN_MINUTES * 60_000;
   };
 
   const readOrEmpty = async (relPath: string): Promise<string> => {
@@ -136,26 +150,28 @@ export function startBuddy(deps: {
     }
   };
 
-  type Routed = { state: string; answer: RouterDecision };
-  type Verdict = { decision: Decision; routed?: Routed };
-
   async function decide(trigger: BuddyTrigger): Promise<Verdict> {
-    const { buddy } = deps.config();
-    if (!buddy.enabled) return { decision: quiet("proactividad apagada") };
-    if (repo.turnInProgress()) return { decision: quiet("hay un turno en curso") };
+    const router = deps.router();
+    const withRouter = router !== null;
+    if (repo.turnInProgress()) return silence("hay un turno en curso", withRouter);
     const changed = changedChars(trigger.diff);
-    if (changed < MIN_CHANGED_CHARS) return { decision: quiet(`cambio pequeño (${changed} caracteres)`) };
-    if (coolingDown(trigger.notePath)) return { decision: quiet(`enfriamiento de ${buddy.cooldownMinutes} min`) };
+    if (changed < MIN_CHANGED_CHARS) return silence(`cambio pequeño (${changed} caracteres)`, withRouter);
+    if (coolingDown(trigger.notePath)) return silence(`enfriamiento de ${COOLDOWN_MINUTES} min`, withRouter);
+    if (router === null) return { intervene: true, reason: "sin router" };
     try {
       const [persona, memoria] = await Promise.all([readOrEmpty(PERSONA_PATH), readOrEmpty(memoryPathOf(trigger.notePath))]);
       const input = { diff: trigger.diff, persona, memoria, notePath: trigger.notePath };
       const answer = await router.decide(input, abort.signal);
+      const intervene = answer.intervene && answer.how !== "callar";
       return {
+        intervene,
+        reason: answer.reason,
+        ...(answer.how !== "callar" ? { hint: answer.how } : {}),
         decision: { intervene: answer.intervene, how: answer.how, confidence: answer.confidence, reason: answer.reason },
         routed: { state: buildState(input), answer },
       };
     } catch (error) {
-      return { decision: quiet(`${router.name}: ${errorMessage(error)}`) };
+      return silence(`${router.name}: ${errorMessage(error)}`, true);
     }
   }
 
@@ -176,26 +192,25 @@ export function startBuddy(deps: {
   }
 
   async function handle(trigger: BuddyTrigger): Promise<void> {
-    const verdict = await decide(trigger);
-    let { decision } = verdict;
-    if (decision.intervene && decision.how !== "callar") {
-      if (abort.signal.aborted) decision = quiet("buddy detenido");
-      else if (coolingDown(trigger.notePath)) decision = quiet(`enfriamiento de ${deps.config().buddy.cooldownMinutes} min`);
+    let verdict = await decide(trigger);
+    if (verdict.intervene) {
+      const withRouter = verdict.decision !== undefined;
+      if (abort.signal.aborted) verdict = silence("buddy detenido", withRouter);
+      else if (coolingDown(trigger.notePath)) verdict = silence(`enfriamiento de ${COOLDOWN_MINUTES} min`, withRouter);
     }
-    publish(trigger.notePath, { type: "buddy.decision", notePath: trigger.notePath, ...decision });
-    const { how } = decision;
-    if (!decision.intervene || how === "callar") {
-      log.info("buddy calla", { notePath: trigger.notePath, sha: trigger.sha, reason: decision.reason });
+    if (verdict.decision) publish(trigger.notePath, { type: "buddy.decision", notePath: trigger.notePath, ...verdict.decision });
+    if (!verdict.intervene) {
+      log.info("buddy calla", { notePath: trigger.notePath, sha: trigger.sha, reason: verdict.reason });
       await remember(trigger, verdict.routed, []);
       return;
     }
     lastIntervention.set(trigger.notePath, now());
-    log.info("buddy interviene", { notePath: trigger.notePath, sha: trigger.sha, how, reason: decision.reason });
+    log.info("buddy interviene", { notePath: trigger.notePath, sha: trigger.sha, reason: verdict.reason });
     const { content } = await repo.readNote(trigger.notePath);
     const selection = largestChange(trigger.diff, content);
     let created: CreatedComment[] = [];
     try {
-      created = (await deps.runThink({ action: "think", path: trigger.notePath, hint: how, ...(selection ? { selection } : {}) })) ?? [];
+      created = (await deps.runThink({ action: "think", path: trigger.notePath, ...(verdict.hint ? { hint: verdict.hint } : {}), ...(selection ? { selection } : {}) })) ?? [];
     } finally {
       await remember(trigger, verdict.routed, created);
     }
@@ -259,17 +274,8 @@ export function buddyHub(): BuddyHub {
   return holder[hubKey];
 }
 
-/** El router de la config vigente en cada llamada; apagado o sin URL, calla. */
-function configRouter(context: AppContext): DecisionRouter {
-  return {
-    name: "config",
-    decide(input, signal) {
-      const router = routerFromConfig(context.config, process.env);
-      if (router === null) return Promise.resolve(SILENT(`router apagado o sin configurar (${context.config.router.kind})`));
-      return router.decide(input, signal);
-    },
-  };
-}
+/** El router de la config vigente en cada aviso; apagado o sin URL, `null`. */
+const configRouter = (context: AppContext) => (): DecisionRouter | null => routerFromConfig(context.config, process.env);
 
 /** Arranca el buddy de este contexto una sola vez. Lo llaman las rutas que preceden a un autosave o lo escuchan. */
 export function ensureBuddy(context: AppContext): void {
@@ -281,7 +287,6 @@ export function ensureBuddy(context: AppContext): void {
     startBuddy({
       repo: context.repo,
       router: configRouter(context),
-      config: () => context.config,
       publish: hub.publish,
       decisions: decisionLogOf(context),
       runThink: async (req) => {

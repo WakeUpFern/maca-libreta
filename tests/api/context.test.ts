@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as createNote } from "../../src/app/api/notes/route";
 import { POST as postTurn } from "../../src/app/api/turn/route";
-import { getContext, setContext } from "../../src/server/context";
-import { readEvents, request } from "./helpers";
+import { getContext, parseConfig, setContext } from "../../src/server/context";
+import { CONFIG, readEvents, request } from "./helpers";
 
 let dir: string;
 
@@ -42,5 +42,14 @@ describe("contexto del servidor", () => {
     const events = await readEvents(await postTurn(request("POST", "/api/turn", { action: "think", path: "a.md" })));
     expect(events[0]).toMatchObject({ type: "turn.start", model: { provider: "ai", model: "test" } });
     expect(events.at(-1)).toMatchObject({ type: "turn.end", status: "ok" });
+  });
+});
+
+describe("parseConfig", () => {
+  it("ignora la llave buddy de un config.json viejo, pero no otras llaves extra", () => {
+    const old = { ...CONFIG, buddy: { enabled: true, cooldownMinutes: 3 } };
+    const config = parseConfig(JSON.stringify(old), "config.json");
+    expect(config).not.toHaveProperty("buddy");
+    expect(() => parseConfig(JSON.stringify({ ...CONFIG, otra: 1 }), "config.json")).toThrow();
   });
 });

@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET as getBuddyEvents } from "../../src/app/api/buddy/events/route";
 import { type BuddyEvent, BuddyEventSchema } from "../../src/core/agent/events";
+import { log as defaultLog } from "../../src/core/log";
 import { makeReanchorHook } from "../../src/core/note-view";
 import { type NotesRepo, openNotesRepo, type UserCommit } from "../../src/core/notes-repo";
 import { buildState, createDecisionLog, type DecisionLog, type DecisionRouter, type RouterDecision, type RouterInput } from "../../src/core/router";
@@ -54,20 +55,18 @@ function fakeRouter(answer: (input: RouterInput) => Promise<RouterDecision>) {
 }
 
 function setup(opts: {
-  router: DecisionRouter;
-  enabled?: boolean;
-  cooldownMinutes?: number;
+  router: DecisionRouter | null;
   decisions?: DecisionLog;
   created?: CreatedComment[];
 }) {
   const decisions: BuddyEvent[] = [];
   const thinks: ThinkRequest[] = [];
+  const silences: string[] = [];
+  const log = { ...defaultLog, info: (message: string) => void (message === "buddy calla" && silences.push(message)) } as typeof defaultLog;
   let clock = 1_000_000;
-  const config = { buddy: { enabled: opts.enabled ?? true, cooldownMinutes: opts.cooldownMinutes ?? 10 } };
   const buddy = startBuddy({
     repo,
-    router: opts.router,
-    config: () => config,
+    router: () => opts.router,
     runThink: async (req) => {
       thinks.push(req);
       return opts.created;
@@ -75,13 +74,14 @@ function setup(opts: {
     decisions: opts.decisions,
     publish: (_path, event) => decisions.push(event),
     now: () => clock,
+    log,
   });
   stopBuddy = buddy.stop;
   return {
     buddy,
     decisions,
     thinks,
-    config,
+    silences,
     advance(minutes: number) {
       clock += minutes * 60_000;
     },
@@ -104,21 +104,56 @@ afterEach(async () => {
 });
 
 describe("startBuddy: reglas en orden", () => {
-  it("con buddy.enabled false no llama al router ni a runThink, y publica la decisión de callar", async () => {
-    const { router, calls } = fakeRouter(async () => YES);
-    const t = setup({ router, enabled: false });
+  it("sin router, un cambio de 40 caracteres o más corre think sin hint y no registra decisión", async () => {
+    const decisions = createDecisionLog({ repo, author: USER });
+    const t = setup({ router: null, decisions });
     t.buddy.onUserCommit(trigger());
-    await vi.waitFor(() => expect(t.decisions).toHaveLength(1));
-    expect(t.decisions[0]).toEqual({
-      type: "buddy.decision",
-      notePath: NOTE,
-      intervene: false,
-      how: "callar",
-      confidence: 0,
-      reason: "proactividad apagada",
-    });
-    expect(calls).toEqual([]);
+    await vi.waitFor(() => expect(t.thinks).toHaveLength(1));
+    const from = TEXT.indexOf(LINE);
+    expect(t.thinks[0]).toEqual({ action: "think", path: NOTE, selection: { text: LINE, range: { from, to: from + LINE.length } } });
+    expect(t.decisions).toEqual([]);
+    expect(await decisions.list()).toEqual([]);
+  });
+
+  it("sin router, un cambio menor no corre think y un segundo cambio en la nota antes de 10 minutos tampoco", async () => {
+    const t = setup({ router: null });
+    const small = ["@@ -1,1 +1,1 @@", "-hola mundo", "+hola mundo!!", ""].join("\n");
+    t.buddy.onUserCommit(trigger({ diff: small }));
+    await vi.waitFor(() => expect(t.silences).toHaveLength(1));
     expect(t.thinks).toEqual([]);
+
+    t.buddy.onUserCommit(trigger());
+    await vi.waitFor(() => expect(t.thinks).toHaveLength(1));
+    t.advance(9);
+    t.buddy.onUserCommit(trigger());
+    await vi.waitFor(() => expect(t.silences).toHaveLength(2));
+    expect(t.thinks).toHaveLength(1);
+    t.advance(2);
+    t.buddy.onUserCommit(trigger());
+    await vi.waitFor(() => expect(t.thinks).toHaveLength(2));
+    expect(t.decisions).toEqual([]);
+  });
+
+  it("la config del router se resuelve en cada aviso", async () => {
+    const { router, calls } = fakeRouter(async () => NO);
+    let current: DecisionRouter | null = null;
+    const t = setup({ router: null });
+    stopBuddy();
+    const thinks: ThinkRequest[] = [];
+    const buddy = startBuddy({
+      repo,
+      router: () => current,
+      runThink: async (req) => void thinks.push(req),
+      publish: () => undefined,
+    });
+    stopBuddy = buddy.stop;
+    buddy.onUserCommit(trigger());
+    await vi.waitFor(() => expect(thinks).toHaveLength(1));
+    current = router;
+    buddy.onUserCommit(trigger({ notePath: "otra.md", diff: DIFF.replaceAll(NOTE, "otra.md") }));
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    expect(thinks).toHaveLength(1);
+    t.buddy.stop();
   });
 
   it("con un turno en curso calla sin preguntar al router", async () => {
@@ -195,10 +230,10 @@ describe("startBuddy: reglas en orden", () => {
     expect(t.thinks[0]).toEqual({ action: "think", path: NOTE, hint: "cuestionar" });
   });
 
-  it("enfriamiento por nota: otra intervención en la misma nota espera cooldownMinutes; otra nota no", async () => {
+  it("enfriamiento por nota: otra intervención en la misma nota espera 10 minutos; otra nota no", async () => {
     await repo.createNote("otra.md", TEXT);
     const { router, calls } = fakeRouter(async () => YES);
-    const t = setup({ router, cooldownMinutes: 10 });
+    const t = setup({ router });
     t.buddy.onUserCommit(trigger());
     await vi.waitFor(() => expect(t.thinks).toHaveLength(1));
 
@@ -302,11 +337,12 @@ describe("registro de decisiones del router", () => {
     expect((await decisions.list())[0]?.outcome).toBe("silent");
   });
 
-  it("las reglas previas al router (apagado, cambio pequeño, enfriamiento) no registran nada", async () => {
+  it("las reglas previas al router (cambio pequeño, enfriamiento) no registran nada", async () => {
     const decisions = createDecisionLog({ repo, author: USER });
     const { router } = fakeRouter(async () => YES);
-    const t = setup({ router, decisions, enabled: false });
-    t.buddy.onUserCommit(trigger());
+    const t = setup({ router, decisions });
+    const small = ["@@ -1,1 +1,1 @@", "-hola mundo", "+hola mundo!!", ""].join("\n");
+    t.buddy.onUserCommit(trigger({ diff: small }));
     await vi.waitFor(() => expect(t.decisions).toHaveLength(1));
     expect(await decisions.list()).toEqual([]);
   });
@@ -341,7 +377,7 @@ describe("integración: autosave → router → think", () => {
       autosaveCommitSeconds: 0.05,
       beforeUserCommit: (changed) => makeReanchorHook(repo)(changed),
     });
-    const config = AppConfig.parse({ ...CONFIG, buddy: { enabled: true }, memory: { enabled: false } });
+    const config = AppConfig.parse({ ...CONFIG, memory: { enabled: false } });
     const context: AppContext = {
       repo,
       config,
@@ -352,8 +388,7 @@ describe("integración: autosave → router → think", () => {
     const { router, calls } = fakeRouter(async () => YES);
     const buddy = startBuddy({
       repo,
-      router,
-      config: () => context.config,
+      router: () => router,
       runThink: (req) => runProactiveThink(context, req, (event) => buddyHub().publish(req.path, event)),
     });
     stopBuddy = buddy.stop;

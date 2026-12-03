@@ -34,6 +34,7 @@ export function parseConfig(text: string, source: string): AppConfig {
   } catch (error) {
     throw new Error(`${source} no es JSON válido: ${error instanceof Error ? error.message : String(error)}`);
   }
+  if (typeof raw === "object" && raw !== null && "buddy" in raw) delete raw.buddy;
   const parsed = AppConfig.safeParse(raw);
   if (!parsed.success) {
     const issues = parsed.error.issues.map((issue) => `${issue.path.join(".") || "(raíz)"}: ${issue.message}`);

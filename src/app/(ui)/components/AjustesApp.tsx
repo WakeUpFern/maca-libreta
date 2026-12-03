@@ -224,7 +224,6 @@ export function AjustesApp({ abierto, alCerrar, alAvisar }: AjustesAppProps) {
         ...actual,
         defaultModel,
         memory: memoriaGuardable.memory,
-        buddy: proactivaGuardable.buddy,
         router: proactivaGuardable.router,
         providers: actual.providers.map((candidato) =>
           candidato.id !== proveedor || candidato.kind === "ollama"

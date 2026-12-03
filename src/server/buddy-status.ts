@@ -1,15 +1,11 @@
 import { z } from "zod";
-import type { DecisionRecord } from "../core/router";
 import type { AppConfig } from "../core/schemas";
-import type { AppContext } from "./context";
-import { decisionLogOf } from "./decisions";
 
 export const RouterKindQuery = z.enum(["laya", "jev"]);
 export type RouterKindQuery = z.infer<typeof RouterKindQuery>;
 export type RouterStatus = { configured: boolean; reachable: boolean | null };
 
 const PROBE_TIMEOUT_MS = 2000;
-export const RECENT_DECISIONS = 20;
 
 /**
  * Si el router de ese tipo podría usarse y, para Laya, si contesta en `/health` (no pide clave).
@@ -33,28 +29,4 @@ export async function routerStatus(
 
 export function currentRouterKind(config: Pick<AppConfig, "router">): RouterKindQuery {
   return config.router.kind === "jev" ? "jev" : "laya";
-}
-
-export type DecisionView = Pick<DecisionRecord["decision"], "intervene" | "how" | "confidence" | "reason"> & {
-  at: string;
-  commentIds: string[];
-  outcome: DecisionRecord["outcome"];
-};
-
-/** Las últimas decisiones del router sobre una nota, de la más reciente a la más antigua. */
-export async function recentDecisions(context: AppContext, notePath: string): Promise<DecisionView[]> {
-  const all = await decisionLogOf(context).list();
-  return all
-    .filter((record) => record.notePath === notePath)
-    .sort((a, b) => b.at.localeCompare(a.at))
-    .slice(0, RECENT_DECISIONS)
-    .map(({ at, decision, commentIds, outcome }) => ({
-      at,
-      intervene: decision.intervene,
-      how: decision.how,
-      confidence: decision.confidence,
-      reason: decision.reason,
-      commentIds,
-      outcome,
-    }));
 }

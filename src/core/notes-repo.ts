@@ -596,7 +596,6 @@ function defaultConfig(user: Person, hasClaude: boolean): AppConfig {
     generation: {},
     router: { kind: "off", threshold: 0.7 },
     memory: { enabled: true, personaInGit: true },
-    buddy: { enabled: false, cooldownMinutes: 10 },
   };
 }
 

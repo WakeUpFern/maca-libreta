@@ -194,14 +194,6 @@ export const MemoryConfig = z
   .strict();
 export type MemoryConfig = z.infer<typeof MemoryConfig>;
 
-export const BuddyConfig = z
-  .object({
-    enabled: z.boolean().default(false),
-    cooldownMinutes: z.number().min(0).max(1440).default(10),
-  })
-  .strict();
-export type BuddyConfig = z.infer<typeof BuddyConfig>;
-
 // ---- Config global (.notes-app/config.json) — NUNCA contiene secretos ----
 export const AppConfig = z
   .object({
@@ -214,7 +206,6 @@ export const AppConfig = z
     generation: z.record(z.string().min(3).max(233), GenerationParams).default({}),
     router: RouterConfig.default({ kind: "off", threshold: 0.6 }),
     memory: MemoryConfig.default({ enabled: true, personaInGit: true }),
-    buddy: BuddyConfig.default({ enabled: false, cooldownMinutes: 10 }),
   })
   .strict()
   .superRefine((config, ctx) => {

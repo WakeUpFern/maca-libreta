@@ -19,10 +19,10 @@ export const MAX_DECISIONES = 20;
 
 export function camposProactividadDe(config: AppConfig): CamposProactividad {
   return {
-    enabled: config.buddy.enabled,
+    enabled: true,
     router: config.router.kind === "jev" ? "jev" : "laya",
     umbral: config.router.threshold,
-    enfriamiento: String(config.buddy.cooldownMinutes),
+    enfriamiento: "10",
   };
 }
 
@@ -33,10 +33,10 @@ export function textoUmbral(umbral: number): string {
   return "Habla menos";
 }
 
-type Resultado = { ok: true; buddy: AppConfig["buddy"]; router: AppConfig["router"] } | { ok: false; error: string };
+type Resultado = { ok: true; router: AppConfig["router"] } | { ok: false; error: string };
 
 /** Con la proactividad apagada el router que había (incluso «off») se conserva; al encenderla siempre queda uno elegido. */
-export function proactividadDesdeCampos(actual: Pick<AppConfig, "buddy" | "router">, campos: CamposProactividad): Resultado {
+export function proactividadDesdeCampos(actual: Pick<AppConfig, "router">, campos: CamposProactividad): Resultado {
   const minutos = Number(campos.enfriamiento);
   if (campos.enfriamiento.trim() === "" || !Number.isFinite(minutos) || minutos < 0 || minutos > 1440) {
     return { ok: false, error: "El enfriamiento va de 0 a 1440 minutos." };
@@ -45,7 +45,6 @@ export function proactividadDesdeCampos(actual: Pick<AppConfig, "buddy" | "route
   const kind = campos.enabled || actual.router.kind !== "off" ? campos.router : "off";
   return {
     ok: true,
-    buddy: { enabled: campos.enabled, cooldownMinutes: minutos },
     router: { ...actual.router, kind, threshold: umbral },
   };
 }

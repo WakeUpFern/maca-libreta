@@ -1,6 +1,6 @@
 # 046 — Conectar el motor Claude Code al servidor
 
-**Estado:** integrado (1a27009)
+**Estado:** integrado (4bc76f9)
 **Modelo asignado:** sonnet (varias piezas conectadas: selección de motor, estado, apagado)
 **Historial:**
 - Intento 1 (sonnet, rama `task/046-conectar-motor` @ 192b3be): la conexión, el apagado y las pruebas están bien, con 649 pruebas en verde. Feedback (ronda única):

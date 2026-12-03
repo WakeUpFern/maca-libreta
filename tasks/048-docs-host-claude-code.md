@@ -1,6 +1,6 @@
 # 048 — README: correr en el host con Claude Code
 
-**Estado:** integrado (e1fe2d3)
+**Estado:** integrado (dab38a6)
 **Modelo asignado:** haiku (documentación con contenido dado)
 **Historial:**
 - Intento 1 (haiku, rama `task/048-docs-host-claude-code` @ 65a9055): aprobado. Cinco secciones en orden; comandos probados en un clon limpio. Se integra después del 046, porque describe el motor ya conectado.

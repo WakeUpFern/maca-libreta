@@ -5,9 +5,9 @@
   "license": "MIT",
   "packageManager": "pnpm@10.28.0",
   "scripts": {
-    "dev": "next dev",
+    "dev": "next dev -H 127.0.0.1",
     "build": "next build",
-    "start": "next start",
+    "start": "next start -H 127.0.0.1",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "mcp": "tsx src/mcp/main.ts",

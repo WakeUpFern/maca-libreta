@@ -27,7 +27,7 @@ pnpm build
 MACA_VAULT_DIR=$HOME/maca-notas pnpm start
 ```
 
-Abre <http://localhost:3000>.
+Abre <http://127.0.0.1:3000>.
 
 - `MACA_VAULT_DIR` es la carpeta de tu vault. Si no la defines, Maca usa `~/maca-notas`. Si la carpeta no existe, Maca la crea; si no es un repositorio de git, la inicializa con un commit inicial.
 - Para desarrollo con recarga automática, usa `pnpm dev` en lugar de `pnpm build` y `pnpm start`.
@@ -79,6 +79,65 @@ Para Ollama corriendo en tu máquina:
   "defaultModel": { "provider": "ollama", "model": "qwen3" }
 }
 ```
+
+## Usar tu libreta desde Claude
+
+Claude, desde cualquier carpeta, puede leer, buscar, comentar y crear notas de tu libreta. Solo edita notas que estén en modo escribir. Cada cambio de Claude es un commit con autor `claude-externo` que se revierte desde el historial.
+
+Requisito: Maca corriendo (`pnpm start`).
+
+### Claude Code
+
+```bash
+claude mcp add --scope user maca-libreta -- pnpm --dir /ruta/a/maca-libreta mcp
+```
+
+### Claude Desktop
+
+En el archivo de configuración de Claude Desktop (`claude_desktop_config.json`), agrega el servidor `maca-libreta` dentro de `mcpServers`:
+
+```json
+{
+  "mcpServers": {
+    "maca-libreta": {
+      "command": "pnpm",
+      "args": ["--dir", "/ruta/a/maca-libreta", "mcp"],
+      "env": {
+        "MACA_URL": "http://127.0.0.1:3000",
+        "MACA_AGENT_NAME": "claude-externo"
+      }
+    }
+  }
+}
+```
+
+`MACA_URL` y `MACA_AGENT_NAME` son opcionales; estos son sus valores por defecto.
+
+### Variables
+
+- `MACA_URL`: dónde está Maca. Default `http://127.0.0.1:3000`.
+- `MACA_AGENT_NAME`: nombre del agente, que es el autor de sus commits. Default `claude-externo`. Solo minúsculas, números y guiones, hasta 32 caracteres.
+
+### Seguridad
+
+El MCP solo habla con Maca en tu máquina, y una página web no puede usar esa API.
+
+### Desde otro dispositivo (Tailscale)
+
+1. En la máquina donde corre Maca, publica la app dentro de tu tailnet:
+
+   ```bash
+   tailscale serve --bg 3000
+   ```
+
+2. La app queda en `https://<máquina>.<tailnet>.ts.net`.
+3. En la otra máquina, clona el repo, corre `pnpm install` y registra el MCP apuntando a esa URL:
+
+   ```bash
+   claude mcp add --scope user -e MACA_URL=https://<máquina>.<tailnet>.ts.net maca-libreta -- pnpm --dir /ruta/a/maca-libreta mcp
+   ```
+
+**Nunca uses `tailscale funnel` ni expongas el puerto de Maca.** Maca no tiene autenticación; todo dispositivo de tu tailnet puede usarla.
 
 ## 5. Docker (opcional)
 

@@ -11,8 +11,8 @@ Que alguien con Maca corriendo pueda conectar Claude Code o Claude Desktop a su 
 
 ## Contexto
 
-- `README.md`, `.env.example`
-- `SPEC.md` §17.1 y §17.5
+- `README.md`, `.env.example`, `package.json`
+- `SPEC.md` §13, §17.1 y §17.5
 
 ## Interfaz exacta
 
@@ -30,13 +30,17 @@ El README suma una sección «Usar tu libreta desde Claude», después de «Otro
 5. Variables: `MACA_URL` (default `http://127.0.0.1:3000`) y `MACA_AGENT_NAME` (default `claude-externo`).
 6. Seguridad: el MCP solo habla con Maca en tu máquina, y una página web no puede usar esa API (S31).
 
+7. Subsección «Desde otro dispositivo (Tailscale)», tal cual SPEC §13 (S32): en la máquina de Maca `tailscale serve --bg 3000`; la app se abre en `https://<máquina>.<tailnet>.ts.net`; en la otra máquina se clona el repo, `pnpm install` y se registra el MCP con `MACA_URL` apuntando a esa URL (ejemplo con `claude mcp add --scope user -e MACA_URL=https://… maca-libreta -- pnpm --dir /ruta mcp`). Advertencia en negritas: nunca `tailscale funnel` ni exponer el puerto, porque Maca no tiene autenticación; todo dispositivo de tu tailnet puede usarla.
+
+- `package.json`: `"dev": "next dev -H 127.0.0.1"` y `"start": "next start -H 127.0.0.1"` (§13: hoy `next start` escucha en todas las interfaces). El Dockerfile no se toca (usa `HOSTNAME=0.0.0.0` dentro del contenedor). En la sección 2 del README, cambia `http://localhost:3000` por `http://127.0.0.1:3000`.
 - `.env.example` documenta `MACA_URL` y `MACA_AGENT_NAME` como variables del proceso MCP, no del servidor.
 
 ## Criterios de aceptación
 
 - La sección existe con ese contenido. El worker corre el comando de `claude mcp add` en una carpeta temporal con `--scope local` y luego `claude mcp remove`, y pega la salida en el reporte. Si `claude` no está disponible, lo dice.
+- Con `pnpm build` y `pnpm start`, `ss -ltnp | grep 3000` muestra `127.0.0.1:3000` y no `*:3000` ni `0.0.0.0:3000`. Pega la salida en el reporte.
 - `pnpm typecheck` y `pnpm test` en verde.
 
 ## Fuera de alcance
 
-- Cambios de código.
+- Otros cambios de código fuera de los dos scripts de `package.json`.

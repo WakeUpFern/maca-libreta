@@ -877,7 +877,7 @@ export function generationSettings(provider: ProviderConfig, params: GenerationP
 
 ### 12.7 Motor Claude Code
 
-**Estado: interfaz fijada el 2026-12-03 y corregida con el spike 041 (`docs/engine/claude-code-spike.md`, SDK 0.3.335). La interfaz `Engine` y `aiSdkEngine` están implementadas (043); el motor Claude Code también (045); falta conectarlo con `chooseEngine` (046).** El principio está confirmado en S4 y S1 (corre en el host).
+**Estado: implementado e integrado (tickets 041–048, 2026-12-03).** Interfaz corregida con el spike 041 (`docs/engine/claude-code-spike.md`, SDK 0.3.335). El principio está confirmado en S4 y S1 (corre en el host).
 
 **Idea.** El diff es el disparador y Claude decide si responde. El ciclo del buddy no cambia (§9.4: commit del autosave, umbral, enfriamiento y portero opcional Laya, §16). Lo que cambia es quién piensa. Hoy `runTurn` llama a `streamText` con un `LanguageModel`. Con este cambio llama a un **motor** (`Engine`), y hay dos: el actual sobre el AI SDK y uno nuevo sobre el Claude Agent SDK. Todo lo demás del turno es común: el mutex, la copia en memoria (S12), la validación de las herramientas, el commit único y la consolidación.
 

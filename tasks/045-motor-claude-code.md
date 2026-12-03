@@ -1,6 +1,6 @@
 # 045 — Motor Claude Code
 
-**Estado:** pendiente
+**Estado:** en curso
 **Modelo asignado:** opus (diseño de un módulo nuevo con sesiones, procesos y el invariante del modo comentar)
 **Historial:** —
 **Plan:** `SPEC.md` §12.7.4 y §12.7.6

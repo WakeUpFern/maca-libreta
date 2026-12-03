@@ -1,6 +1,6 @@
 # 047 — Ajustes: proveedor Claude Code
 
-**Estado:** pendiente
+**Estado:** en curso
 **Modelo asignado:** sonnet (interfaz con estados y textos nuevos)
 **Historial:** —
 **Plan:** `SPEC.md` §12.7.1, §12.7.4 regla 7 y §12.7.5

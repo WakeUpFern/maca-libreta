@@ -1,6 +1,6 @@
 # 043 — Interfaz `Engine` y motor del AI SDK
 
-**Estado:** aprobado
+**Estado:** integrado (0839b6f)
 **Modelo asignado:** opus (cambio transversal: turno, consolidación, selección de modelo y helpers de pruebas; toca el flujo de commits)
 **Historial:**
 - Intento 1 (opus, rama `task/043-interfaz-engine` @ b7ed6db): el traslado es fiel y hay 616 pruebas en verde, pero hay una regresión. Un turno que falla a la mitad (p. ej. 429 en el paso 2 tras un paso con tokens) ya no emite `usage` y `turn.end.requests` cuenta solo las esperas. Antes emitía el uso parcial y `steps + rateRetries`. El ticket pedía comportamiento intacto; documentarlo en §9.3 no basta. Feedback (ronda única):

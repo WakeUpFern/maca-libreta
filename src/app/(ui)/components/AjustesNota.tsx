@@ -3,6 +3,7 @@
 import { useEffect, useId, useState } from "react";
 import type { AiMode, ModelRef, NoteSettings } from "../../../core/schemas";
 import { ApiError, getNote, saveNoteSettings, type NoteSettingsPatch } from "../api";
+import { proveedorElegible } from "../claude-code";
 import { cargarCatalogo, mismoModelo, type Catalogo } from "../modelos";
 import type { Aviso } from "./AvisoFlotante";
 import { AreaCampo } from "./Campo";
@@ -67,7 +68,7 @@ export function AjustesNota({ path, titulo, alCerrar, alGuardado, alAvisar }: Aj
     setError(null);
     if (eleccion) {
       const elegido = catalogo.proveedores.find((entrada) => entrada.id === proveedor);
-      if (elegido && !elegido.configurado) {
+      if (elegido && !proveedorElegible(elegido)) {
         setError(`${elegido.motivo ?? "Ese proveedor no está listo."} Elige otro o agrégala al entorno.`);
         return;
       }

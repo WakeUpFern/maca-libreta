@@ -2,7 +2,12 @@
 
 import { useId } from "react";
 import type { ProveedorCatalogo } from "../modelos";
+import { avisoDeProveedor, etiquetaProveedor as nombreProveedor, proveedorElegible } from "../claude-code";
 import { Campo } from "./Campo";
+
+function conCodigo(texto: string) {
+  return texto.split("`").map((trozo, indice) => (indice % 2 === 1 ? <code key={indice}>{trozo}</code> : trozo));
+}
 
 type CampoModeloProps = {
   proveedores: readonly ProveedorCatalogo[];
@@ -28,6 +33,7 @@ export function CampoModelo({
   const id = useId();
   const listaId = `${id}-modelos`;
   const elegido = proveedores.find((entrada) => entrada.id === proveedor);
+  const aviso = avisoDeProveedor(elegido);
   return (
     <div className="campo-modelo">
       <div className="campo">
@@ -42,11 +48,16 @@ export function CampoModelo({
         >
           {opcionHeredar !== undefined ? <option value="">{opcionHeredar}</option> : null}
           {proveedores.map((entrada) => (
-            <option key={entrada.id} value={entrada.id} disabled={!entrada.configurado}>
-              {entrada.motivo ? `${entrada.id} (${entrada.motivo})` : entrada.id}
+            <option key={entrada.id} value={entrada.id} disabled={!proveedorElegible(entrada)}>
+              {entrada.motivo ? `${nombreProveedor(entrada)} (${entrada.motivo})` : nombreProveedor(entrada)}
             </option>
           ))}
         </select>
+        {aviso ? (
+          <p className="barra-aviso barra-aviso-atencion" role="status">
+            {conCodigo(aviso)}
+          </p>
+        ) : null}
       </div>
       {proveedor !== "" ? (
         <>

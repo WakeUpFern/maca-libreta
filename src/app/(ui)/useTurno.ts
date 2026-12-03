@@ -3,6 +3,7 @@
 import { useCallback, useRef, useState } from "react";
 import type { TurnAction, TurnEvent, TurnStatus } from "../../core/agent/events";
 import { postTurn, TurnError } from "../../lib/turn-client";
+import { mensajeDeError } from "./claude-code";
 
 export type EstadoTurno = {
   activo: boolean;
@@ -95,7 +96,7 @@ export function useTurno(opciones: Opciones) {
               pasos += 1;
               setEstado((actual) => ({ ...actual, pasos, esperaHasta: null }));
             } else if (evento.type === "error") {
-              error = evento.message;
+              error = mensajeDeError(evento);
             }
             if (evento.type === "turn.end") status = evento.status;
             actuales.current.alEvento(evento);

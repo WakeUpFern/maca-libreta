@@ -4,6 +4,7 @@ import { useEffect, useId, useState } from "react";
 import { effortFromBudget, modelKey } from "../../../core/generation";
 import type { AppConfig, GenerationParams, ModelRef, ProviderConfig, ThinkingStyle } from "../../../core/schemas";
 import { ApiError, getConfig, putConfig } from "../api";
+import { NIVELES_CLAUDE, proveedorClaudeCode, proveedorElegible, type EsfuerzoClaude } from "../claude-code";
 import { esfuerzoDe, parametrosDe, type Esfuerzo, type ErroresAjustes } from "../esfuerzo";
 import { camposMemoriaDe, type CamposMemoria, memoriaDesdeCampos } from "../memoria-ajustes";
 import { camposProactividadDe, type CamposProactividad, EVENTO_CONFIG, proactividadDesdeCampos } from "../proactividad";
@@ -45,6 +46,8 @@ const PRESET_DE_NIVEL = { low: "bajo", medium: "medio", high: "alto" } as const;
 
 const AYUDA_ESFUERZO = "Más esfuerzo piensa más antes de responder: tarda más y gasta más tokens.";
 const AYUDA_EFFORT = "Este modelo recibe el esfuerzo como low, medium o high.";
+const AYUDA_CLAUDE = "Más esfuerzo piensa más antes de responder: tarda más y gasta más de tu cuota.";
+const AYUDA_AVANZADO_CLAUDE = "Claude Code no usa temperatura, Top P ni máximo de tokens. Ajusta su esfuerzo en la sección Modelo.";
 const AYUDA_OLLAMA = "Ollama no admite razonamiento configurable todavía";
 
 type Carga = { fase: "cargando" } | { fase: "error"; mensaje: string } | { fase: "lista"; catalogo: Catalogo };
@@ -91,6 +94,7 @@ export function AjustesApp({ abierto, alCerrar, alAvisar }: AjustesAppProps) {
   const [proveedor, setProveedor] = useState("");
   const [modelo, setModelo] = useState("");
   const [campos, setCampos] = useState<Campos>(camposDe(undefined));
+  const [esfuerzoClaude, setEsfuerzoClaude] = useState<EsfuerzoClaude>("medium");
   const [estilo, setEstilo] = useState<ThinkingStyle>("none");
   const [memoria, setMemoria] = useState<CamposMemoria>({ enabled: true, personaInGit: true, proveedor: "", modelo: "" });
   const [proactiva, setProactiva] = useState<CamposProactividad>({ enabled: false, router: "laya", umbral: 0.6, enfriamiento: "10" });
@@ -114,6 +118,7 @@ export function AjustesApp({ abierto, alCerrar, alAvisar }: AjustesAppProps) {
         setModelo(defaultModel.model);
         setCampos(camposDe(generation[modelKey(defaultModel)]));
         setEstilo(estiloInicial(catalogo.config, defaultModel.provider, defaultModel.model));
+        setEsfuerzoClaude(proveedorClaudeCode(catalogo.config, defaultModel.provider)?.effort ?? "medium");
         setMemoria(camposMemoriaDe(catalogo.config));
         setProactiva(camposProactividadDe(catalogo.config));
         setCarga({ fase: "lista", catalogo });
@@ -133,6 +138,7 @@ export function AjustesApp({ abierto, alCerrar, alAvisar }: AjustesAppProps) {
   const catalogo = carga.fase === "lista" ? carga.catalogo : null;
   const config = catalogo?.config ?? null;
   const elegido = config ? proveedorDe(config, proveedor) : undefined;
+  const esClaudeCode = elegido?.kind === "claude-code";
   const esOpenAI = elegido?.kind === "openai-compatible";
   const soportaEsfuerzo = elegido?.kind === "ollama" ? false : esOpenAI ? estilo !== "none" : true;
   const soloNiveles = esOpenAI && estilo === "reasoning-effort";
@@ -160,6 +166,7 @@ export function AjustesApp({ abierto, alCerrar, alAvisar }: AjustesAppProps) {
     setModelo(mismo ? ref.model : "");
     setEstilo(estiloInicial(config, id, mismo ? ref.model : ""));
     setCampos(camposDe(mismo ? config.generation[modelKey(ref)] : undefined));
+    setEsfuerzoClaude(proveedorClaudeCode(config, id)?.effort ?? "medium");
     setErrores({});
   }
 
@@ -167,7 +174,7 @@ export function AjustesApp({ abierto, alCerrar, alAvisar }: AjustesAppProps) {
     if (!catalogo) return;
     const entrada = catalogo.proveedores.find((candidato) => candidato.id === proveedor);
     const cambiaProveedor = proveedor !== catalogo.config.defaultModel.provider;
-    if (!entrada || (cambiaProveedor && !entrada.configurado)) {
+    if (!entrada || (cambiaProveedor && !proveedorElegible(entrada))) {
       setErrorGeneral(entrada?.motivo ? `${proveedor}: ${entrada.motivo}. Elige otro proveedor.` : "Elige un proveedor.");
       setSeccion("modelo");
       return;
@@ -191,7 +198,7 @@ export function AjustesApp({ abierto, alCerrar, alAvisar }: AjustesAppProps) {
       return;
     }
     const memoriaEntrada = catalogo.proveedores.find((candidato) => candidato.id === memoria.proveedor);
-    if (memoria.enabled && memoria.proveedor !== camposMemoriaDe(catalogo.config).proveedor && !memoriaEntrada?.configurado) {
+    if (memoria.enabled && memoria.proveedor !== camposMemoriaDe(catalogo.config).proveedor && !(memoriaEntrada && proveedorElegible(memoriaEntrada))) {
       setErrorGeneral(`${memoria.proveedor}: ${memoriaEntrada?.motivo ?? "no está configurado"}. Elige otro proveedor para la memoria.`);
       setSeccion("memoria");
       return;
@@ -202,10 +209,9 @@ export function AjustesApp({ abierto, alCerrar, alAvisar }: AjustesAppProps) {
     setGuardando(true);
     try {
       const actual = await getConfig();
-      const resultado = parametrosDe(
-        { ...campos, esfuerzo: soportaEsfuerzo ? esfuerzoGuardable : null },
-        actual.generation[clave]?.thinking,
-      );
+      const resultado = esClaudeCode
+        ? { ok: true as const, params: actual.generation[clave] ?? {} }
+        : parametrosDe({ ...campos, esfuerzo: soportaEsfuerzo ? esfuerzoGuardable : null }, actual.generation[clave]?.thinking);
       if (!resultado.ok) {
         setErrores(resultado.errores);
         const enModelo = resultado.errores.presupuesto !== undefined;
@@ -221,9 +227,13 @@ export function AjustesApp({ abierto, alCerrar, alAvisar }: AjustesAppProps) {
         buddy: proactivaGuardable.buddy,
         router: proactivaGuardable.router,
         providers: actual.providers.map((candidato) =>
-          candidato.id === proveedor && candidato.kind !== "ollama" && !candidato.models.includes(nombre)
-            ? { ...candidato, models: [...candidato.models, nombre] }
-            : candidato,
+          candidato.id !== proveedor || candidato.kind === "ollama"
+            ? candidato
+            : {
+                ...candidato,
+                models: candidato.models.includes(nombre) ? candidato.models : [...candidato.models, nombre],
+                ...(candidato.kind === "claude-code" ? { effort: esfuerzoClaude } : {}),
+              },
         ),
         generation: { ...generation },
       };
@@ -308,6 +318,26 @@ export function AjustesApp({ abierto, alCerrar, alAvisar }: AjustesAppProps) {
                       </select>
                     </div>
                   ) : null}
+                  {esClaudeCode ? (
+                    <fieldset className="segmentos-grupo">
+                      <legend className="campo-etiqueta">Esfuerzo</legend>
+                      <div className="segmentos">
+                        {NIVELES_CLAUDE.map((nivel) => (
+                          <label key={nivel.valor} className="segmento">
+                            <input
+                              type="radio"
+                              name={`${grupoId}-esfuerzo-claude`}
+                              value={nivel.valor}
+                              checked={esfuerzoClaude === nivel.valor}
+                              onChange={() => setEsfuerzoClaude(nivel.valor)}
+                            />
+                            <span>{nivel.etiqueta}</span>
+                          </label>
+                        ))}
+                      </div>
+                      <span className="campo-ayuda">{AYUDA_CLAUDE}</span>
+                    </fieldset>
+                  ) : (
                   <fieldset className="segmentos-grupo" disabled={!soportaEsfuerzo}>
                     <legend className="campo-etiqueta">Esfuerzo de razonamiento</legend>
                     <div className="segmentos">
@@ -327,7 +357,8 @@ export function AjustesApp({ abierto, alCerrar, alAvisar }: AjustesAppProps) {
                     </div>
                     <span className="campo-ayuda">{ayudaEsfuerzo}</span>
                   </fieldset>
-                  {soportaEsfuerzo && !soloNiveles && esfuerzoVisible === "personalizado" ? (
+                  )}
+                  {!esClaudeCode && soportaEsfuerzo && !soloNiveles && esfuerzoVisible === "personalizado" ? (
                     <Campo
                       etiqueta="Presupuesto de razonamiento (tokens)"
                       type="number"
@@ -382,6 +413,8 @@ export function AjustesApp({ abierto, alCerrar, alAvisar }: AjustesAppProps) {
                   campos={proactiva}
                   alCambiar={(patch) => setProactiva((actual) => ({ ...actual, ...patch }))}
                 />
+              ) : esClaudeCode ? (
+                <p className="campo-ayuda">{AYUDA_AVANZADO_CLAUDE}</p>
               ) : (
                 <>
                   <Campo

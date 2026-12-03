@@ -6,6 +6,7 @@ export type ProveedorCatalogo = {
   configurado: boolean;
   motivo: string | null;
   modelos: string[];
+  claudeCode?: true;
 };
 
 export type Catalogo = {
@@ -15,7 +16,7 @@ export type Catalogo = {
 
 /** Motivo para deshabilitar un proveedor en el selector, o null si se puede elegir. */
 export function motivoSinConfigurar(provider: ProviderConfig, configurado: boolean): string | null {
-  if (configurado) return null;
+  if (configurado || provider.kind === "claude-code") return null;
   if (!("apiKeyEnv" in provider)) return "Falta su servidor local";
   return `Falta la variable ${provider.apiKeyEnv}`;
 }
@@ -30,6 +31,7 @@ export function construirCatalogo(config: AppConfig, entradas: readonly Provider
       configurado,
       motivo: motivoSinConfigurar(provider, configurado),
       modelos: entrada?.models ?? [],
+      ...(provider.kind === "claude-code" ? { claudeCode: true as const } : {}),
     };
   });
   return { config, proveedores };

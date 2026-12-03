@@ -1209,7 +1209,7 @@ La interfaz (011–015) sigue `docs/diseno/guia-febacode.md`.
 
 ## 17. MCP externo
 
-**Estado: implementado e integrado (tickets 049–053).** Supuestos S28–S31 confirmados por Fernando el 2026-12-03. Falta correr X8 a mano.
+**Estado: implementado e integrado (tickets 049–053).** Supuestos S28–S31 confirmados por Fernando el 2026-12-03. X8 pasó el 2026-12-03 con Claude Code real: comentario con autor `claude-externo` y, en una nota en modo comentar, la edición se negó sin tocar el `.md`.
 
 **Idea.** Es el otro sentido de §12.7: que Claude, desde cualquier lado (Claude Code en otra carpeta, Claude Desktop), lea y escriba en tu libreta. Maca expone un servidor MCP local. El agente usa su propia suscripción y Maca no llama a ningún modelo para esto.
 

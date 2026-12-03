@@ -1,6 +1,6 @@
 # 050 — `searchNotes`
 
-**Estado:** aprobado
+**Estado:** integrado (9f99721)
 **Modelo asignado:** haiku (una función con interfaz y criterios dados)
 **Historial:** intento 1 con worker-haiku (2026-12-03): aprobado, rama task/050-search-notes (dcaea4f)
 **Plan:** `SPEC.md` §17.3

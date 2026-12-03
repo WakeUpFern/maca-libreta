@@ -34,3 +34,13 @@ Dejar en pantalla solo la nota, los comentarios y un lugar para pedirle algo a M
 ## Fuera de alcance
 
 - Proveedores, la pestaña Avanzado, memoria, historial, dibujos.
+
+## Restos que dejaron 054 y 055 (también entran aquí)
+
+- `src/app/(ui)/modo.ts` (tipo `AiMode` provisional) y el estado `modo` de `useNota.ts`: se borran.
+- `api.ts`: se borran `markUnhelpful` y `getBuddyDecisions` (sus rutas ya no existen).
+- `useBuddy.ts`: `useProactividadActiva` devuelve `true` fijo; se borra junto con lo que dependa de ella.
+- `AjustesApp.tsx`: sin pestaña «Maca proactiva» ni enfriamiento.
+- e2e: `historial.spec.ts`, `comentarios.spec.ts` y `ajustes.spec.ts` todavía hacen `PUT settings {mode}` (hoy responde 400); `proactividad.spec.ts` usa `buddy` y `/api/buddy/decisions`. Se ajustan o se borran según los criterios de aceptación.
+- `base.md` todavía dice «Callouts, dentro de un comentario o del chat»: quita «o del chat».
+- Sin router, el buddy no publica `buddy.decision` (SPEC §9.4): la interfaz no debe depender de ese evento.

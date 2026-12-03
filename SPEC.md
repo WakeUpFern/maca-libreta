@@ -1144,6 +1144,19 @@ La interfaz (011–015) sigue `docs/diseno/guia-febacode.md`.
 | 039 | Registro de decisiones y exportación para `fit` | Sonnet | 038 | 040 |
 | 040 | UI de la proactividad | Sonnet | 038 | 039 |
 
+**Motor Claude Code (2026-12-03).** Implementa §12.7. Tickets en `tasks/041` a `tasks/048`. El núcleo (043 y 045) va en serie.
+
+| # | Ticket | Modelo inicial | Depende de | Paralelo con |
+| --- | --- | --- | --- | --- |
+| 041 | Spike del Claude Agent SDK (§12.7.7) | Sonnet | — | 042, 044 |
+| 042 | Separar la lógica de las herramientas de su envoltura del AI SDK | Haiku | — | 041, 044 |
+| 043 | Interfaz `Engine` y motor del AI SDK | Opus (transversal, flujo de commits) | 042 | 041 |
+| 044 | Proveedor `claude-code` en la config (S27) | Haiku | — | 041, 042 |
+| 045 | Motor Claude Code | Opus (módulo nuevo, invariante) | 041, 042, 043, 044 | 048 |
+| 046 | Conectar el motor al servidor y `GET /api/providers` | Sonnet | 045 | 048 |
+| 047 | Ajustes: proveedor Claude Code | Sonnet | 046 | 048 |
+| 048 | README: correr en el host con Claude Code | Haiku | 044 | 045, 046, 047 |
+
 ## 16. Router del buddy
 
 `src/core/router/` decide si Maca interviene tras un cambio guardado. Cuándo se llama y qué pasa después lo decide el buddy (§9.4, ticket 038): solo tras un commit del temporizador de autosave, con la proactividad activada (`AppConfig.buddy.enabled`), sin turno en curso, con 40 caracteres cambiados o más y fuera del enfriamiento de la nota. Si dice que sí, el buddy corre un turno `think` con `hint: how`.

@@ -33,7 +33,7 @@ Cada pregunta abierta de la descripción tiene aquí una decisión. Todas son **
 | S1 | ¿Dónde corre el MVP? | **Confirmado (2026-12-03): en el host.** La forma principal de correr Maca es `pnpm build && pnpm start` (o `pnpm dev`) en la máquina del usuario, escuchando solo en `127.0.0.1`. Así el motor Claude Code (§12.7) usa directo el binario `claude` y la sesión del usuario. `Dockerfile` y `docker-compose.yml` se conservan como opción secundaria para quien use solo proveedores HTTP u Ollama; con Docker el motor `claude-code` no está disponible. | Cambió de Docker a host al elegir Claude Code como motor: montar `~/.claude` en un contenedor complica la instalación y expone la sesión. Antes: Docker por preferencia de Fernando (2026-12-01). |
 | S2 | ¿Un repo por usuario o por carpeta? | **Confirmado: modelo de vault como Obsidian.** El usuario elige una carpeta (el *vault*) y esa carpeta es un repo git con todas sus notas. Una instancia del servidor sirve un vault a la vez, fijado con `MACA_VAULT_DIR` (en Docker, el volumen montado en `/vault`). Si la carpeta no es repo, el servidor hace `git init` y un commit inicial. Cambiar de vault desde la interfaz queda para después. | Un solo historial, un solo lock, un solo remoto por vault. |
 | S3 | ¿Modo escribir edita directo o propone? | **Confirmado: edita directo.** Cada turno es un commit revertible con un clic. | Git ya da revisión y reversa. |
-| S4 | Proveedores | **Confirmado (2026-12-03): motor intercambiable, Claude Code como motor principal.** Maca es una herramienta personal y open source, no un SaaS: quien la clona la instala en su máquina y usa el agente o modelo que ya paga. El motor por defecto es **Claude Code a través del Claude Agent SDK**, con la sesión que cada persona ya tiene iniciada en su Claude Code (Maca nunca ve ni guarda credenciales). Los proveedores **compatible con OpenAI** (NIM, DeepSeek, Qwen, OpenRouter, etc.), **Ollama** y Anthropic con API key siguen como alternativas en la misma capa. Detalle en [12.7](#127-motor-claude-code-propuesta). | El costo marginal es cero para quien ya paga una suscripción, y nadie depende de un servidor de Maca. Un motor intercambiable deja que cada quien use lo que tenga. |
+| S4 | Proveedores | **Confirmado (2026-12-03): motor intercambiable, Claude Code como motor principal.** Maca es una herramienta personal y open source, no un SaaS: quien la clona la instala en su máquina y usa el agente o modelo que ya paga. El motor por defecto es **Claude Code a través del Claude Agent SDK**, con la sesión que cada persona ya tiene iniciada en su Claude Code (Maca nunca ve ni guarda credenciales). Los proveedores **compatible con OpenAI** (NIM, DeepSeek, Qwen, OpenRouter, etc.), **Ollama** y Anthropic con API key siguen como alternativas en la misma capa. Detalle en [12.7](#127-motor-claude-code). | El costo marginal es cero para quien ya paga una suscripción, y nadie depende de un servidor de Maca. Un motor intercambiable deja que cada quien use lo que tenga. |
 | S5 | Licencia | **Confirmado: MIT.** | Decisión de Fernando. |
 | S6 | Dirección visual | **Confirmado: guía de diseño de FEBAcode** (`docs/diseno/guia-febacode.md`): Manrope, tinta azul marino, un acento del logo, esquinas de 14 px, base neutra. Los tokens de la guía se vuelven variables CSS `--maca-*`. | Decisión de Fernando. |
 | S7 | Nombre "Maca Libreta" | Se usa como nombre de trabajo. La confirmación con el dueño de Mácara y la disponibilidad en GitHub, npm y dominio siguen **abiertas** y las resuelve Fernando. | Depende de una persona fuera del proyecto. |
@@ -47,6 +47,7 @@ Cada pregunta abierta de la descripción tiene aquí una decisión. Todas son **
 | S15 | Contador de tokens | Se muestran tokens de entrada/salida por turno con los datos de `usage` del AI SDK. Sin conversión a dinero en el MVP. | Los precios cambian y dependen del proveedor. |
 | S16 | Carpetas | Rutas relativas con `/`, solo `.md`. Se crean carpetas implícitamente al crear una nota. Sin carpetas vacías. | Git no versiona carpetas vacías. |
 | S17 | Ruta de notas en la API | Se pasa como query `?path=` en lugar de segmentos de URL. | Evita problemas de codificación con espacios y acentos. |
+| S27 | Config inicial con Claude Code | Si `config.json` no existe y `claude` está en el `PATH`, se crean los proveedores `claude-code` (id `claude`) y `ollama`, con `defaultModel` `claude/claude-sonnet-5-5`. Sin `claude`, solo `ollama`. Un `config.json` existente no se migra (§12.7.1). | El buddy despierta seguido: Sonnet gasta menos cuota que Opus. Se cambia en Ajustes. |
 
 ## 2. Arquitectura del código
 
@@ -203,6 +204,16 @@ export const ProviderConfig = z.discriminatedUnion("kind", [
     apiKeyEnv: z.string().regex(/^[A-Z][A-Z0-9_]*_API_KEY$/).default("ANTHROPIC_API_KEY"),
     models: z.array(z.string().min(1).max(200)).max(100).default([]),
   }),
+  // Motor Claude Code vía Agent SDK (§12.7). Sin key: la credencial la resuelve Claude Code.
+  z.object({
+    id: ProviderId,
+    kind: z.literal("claude-code"),
+    models: z.array(z.string().min(1).max(200)).max(100)
+      .default(["claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5"]),
+    effort: z.enum(["low", "medium", "high", "xhigh", "max"]).default("medium"),
+    sessionIdleMinutes: z.number().int().min(1).max(240).default(15),
+    maxSessions: z.number().int().min(1).max(10).default(3),
+  }).strict(),
 ]);
 export type ProviderConfig = z.infer<typeof ProviderConfig>;
 export const ModelRef = z.object({ provider: ProviderId, model: z.string().min(1).max(200) });
@@ -760,7 +771,7 @@ Tras sanitizar, la herramienta `draw` corre `checkLayout(svg)`, que estima la ca
 | `openai-compatible` | `@ai-sdk/openai-compatible` | variable nombrada en `apiKeyEnv` | NVIDIA NIM `https://integrate.api.nvidia.com/v1`, DeepSeek `https://api.deepseek.com/v1`, Qwen (DashScope, modo compatible), OpenRouter `https://openrouter.ai/api/v1` | Sí (obligatorio) |
 | `ollama` | `@ai-sdk/openai-compatible` | — | `http://127.0.0.1:11434/v1`; en Docker, `http://host.docker.internal:11434/v1` | Sí (obligatorio) |
 | `anthropic` | `@ai-sdk/anthropic` | `ANTHROPIC_API_KEY` | — | Opcional |
-| `claude-code` | `@anthropic-ai/claude-agent-sdk` (no es AI SDK, §12.7) | sesión de Claude Code del usuario; ninguna en Maca | — | Motor por defecto (propuesta) |
+| `claude-code` | `@anthropic-ai/claude-agent-sdk` (no es AI SDK, §12.7) | sesión de Claude Code del usuario; ninguna en Maca | — | Motor por defecto si `claude` está instalado (S27) |
 
 Los ejemplos de `baseURL` son orientativos: se verifican contra la documentación de cada proveedor al configurarlo. Requisito para cualquier modelo: tool calling y streaming. Si el modelo responde sin soportar herramientas, el turno termina con error `model_unsupported`.
 
@@ -776,7 +787,7 @@ Modelo efectivo de un turno = `settings.model ?? config.defaultModel`. El select
 
 **Decisiones:**
 
-- Motor por defecto: **Claude Code vía Claude Agent SDK** ([12.7](#127-motor-claude-code-propuesta)). Cada persona inicia sesión con `claude` en su máquina. Maca solo lanza el SDK y no lee, copia ni guarda credenciales.
+- Motor por defecto: **Claude Code vía Claude Agent SDK** ([12.7](#127-motor-claude-code)). Cada persona inicia sesión con `claude` en su máquina. Maca solo lanza el SDK y no lee, copia ni guarda credenciales.
 - La app **no implementa OAuth propio** de Claude ni de ningún otro proveedor (regla de `CLAUDE.md`).
 - Maca es de uso personal y local. No se ofrece como servicio a terceros ni se comparte una suscripción entre personas.
 - **No se usa gptel.** El cliente final de Emacs es un plugin propio que habla con la API de este servidor; el agente vive en el servidor.
@@ -851,23 +862,188 @@ export function generationSettings(provider: ProviderConfig, params: GenerationP
 | `model` | — | `ModelRef` del consolidador; sin él se usa el modelo de la nota (S25) |
 | `personaInGit` | `true` | `false`: `.notes-app/persona.md` va al `.gitignore` del vault y se escribe sin commitear |
 
-### 12.7 Motor Claude Code (propuesta)
+### 12.7 Motor Claude Code
 
-**Estado: propuesta del 2026-12-03.** El principio está confirmado en S4. La interfaz exacta se fija aquí antes de escribir tickets.
+**Estado: interfaz fijada el 2026-12-03, sin implementar.** El principio está confirmado en S4 y S1 (corre en el host). Las firmas del Agent SDK se tomaron de la referencia de TypeScript (`code.claude.com/docs/en/agent-sdk/typescript`) en esa fecha. Lo que no se pudo confirmar en la documentación está en «Por confirmar», al final.
 
-**Idea.** El diff es el disparador y Claude decide si responde. El ciclo del buddy no cambia (§9.4: commit del autosave, umbral, enfriamiento y portero opcional Laya, §16). Lo que cambia es quién piensa: en lugar de `streamText` sobre un proveedor HTTP, el turno corre en Claude Code a través del Agent SDK.
+**Idea.** El diff es el disparador y Claude decide si responde. El ciclo del buddy no cambia (§9.4: commit del autosave, umbral, enfriamiento y portero opcional Laya, §16). Lo que cambia es quién piensa. Hoy `runTurn` llama a `streamText` con un `LanguageModel`. Con este cambio llama a un **motor** (`Engine`), y hay dos: el actual sobre el AI SDK y uno nuevo sobre el Claude Agent SDK. Todo lo demás del turno es común: el mutex, la copia en memoria (S12), la validación de las herramientas, el commit único y la consolidación.
 
-**Reglas que debe cumplir:**
+#### 12.7.1 Configuración
 
-1. **SDK, no `claude -p` a mano.** Se usa `@anthropic-ai/claude-agent-sdk` desde `src/server/`. `src/core/` no lo importa.
-2. **Solo herramientas de Maca.** Las herramientas de §7 se exponen como servidor MCP en proceso (`createSdkMcpServer`). Las nativas de Claude Code (Edit, Write, Bash, Read del disco, WebFetch, etc.) quedan **apagadas** con la lista de herramientas permitidas. Claude lee la nota y la memoria solo con herramientas de Maca. El invariante del modo comentar (el `.md` no cambia) se prueba también con este motor.
-3. **Sesión por nota.** Una sesión en streaming por nota abierta, que recibe los diffs como mensajes. Se cierra tras N minutos sin actividad (supuesto: 15). Así no se paga el arranque en cada turno y Claude conserva el hilo de lo que viene pensando en esa nota. Los turnos explícitos (`explain`, `challenge`, etc.) pueden usar la misma sesión.
-4. **Ahorro de cuota.** Siguen el umbral de caracteres, el enfriamiento y Laya como portero. La suscripción tiene límites de uso, así que no cada guardado despierta a Claude.
-5. **Credenciales.** El SDK usa la sesión de Claude Code del usuario que corre el servidor. Maca no lee `~/.claude` ni lo registra en logs. `GET /api/providers` informa `configured` según si `claude` está instalado y con sesión, sin exponer nada más.
-6. **Dónde corre.** En el host (S1). El SDK usa el binario `claude` del `PATH` y la sesión del usuario que corre el servidor. No se monta `~/.claude` en ningún contenedor; dentro de Docker, `claude-code` aparece como no configurado.
-7. **Errores.** Si `claude` no está instalado o sin sesión, el turno termina con un error nuevo, `engine_unavailable`, con mensaje en español. El límite de uso alcanzado termina en `rate_limited`.
+Nuevo tipo de proveedor en `ProviderConfig` (§4):
 
-**Fuera de esta propuesta:** el servidor MCP **externo** para que Claude, desde cualquier lado, lea y escriba en la libreta. Es otra pieza, con su propia sección cuando toque.
+```ts
+z.object({
+  id: ProviderId,
+  kind: z.literal("claude-code"),
+  // Sugerencias del selector; el campo de modelo acepta cualquier id o alias que acepte Claude Code.
+  models: z.array(z.string().min(1).max(200)).max(100)
+    .default(["claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5"]),
+  effort: z.enum(["low", "medium", "high", "xhigh", "max"]).default("medium"),
+  sessionIdleMinutes: z.number().int().min(1).max(240).default(15),
+  maxSessions: z.number().int().min(1).max(10).default(3),
+}).strict()
+```
+
+- No tiene `apiKeyEnv`. La credencial la resuelve Claude Code: su propia sesión o `ANTHROPIC_API_KEY` en el entorno del servidor (§12.3). Maca no lee ninguna de las dos.
+- `GenerationParams` (§12.5) se ignora para `claude-code`: no hay `temperature` ni `topP`, y el razonamiento se controla con `effort`. `generationSettings` devuelve `{}` para este tipo.
+- **Config por defecto (supuesto S27).** Si `config.json` no existe y el arranque encuentra `claude` en el `PATH`, se crean dos proveedores, `claude-code` (id `"claude"`) y `ollama`, con `defaultModel = { provider: "claude", model: "claude-sonnet-5-5" }`. Si no lo encuentra, todo queda como hoy (solo `ollama`). Un `config.json` existente no se migra solo. Se elige Sonnet porque el buddy despierta seguido y gasta menos cuota que Opus; la persona lo cambia en Ajustes.
+- La autoría de los commits de IA sigue la regla de siempre (§9): `claude/claude-sonnet-5-5`.
+
+#### 12.7.2 Interfaz del motor (`src/core/agent/engine.ts`)
+
+`src/core/` define la interfaz y no importa el Agent SDK. El motor de Claude Code vive en `src/server/engines/claude-code.ts`, porque abre procesos.
+
+```ts
+import type { z } from "zod";
+import type { ToolMode, TurnEvent } from "./events";
+import type { Usage } from "../schemas";
+import type { ToolHandlers } from "./tools";
+
+export type EngineTurn = {
+  turnId: string;
+  notePath: string;           // normalizado; llave de la sesión
+  mode: ToolMode;
+  system: string;             // systemPrompt(mode, instructions, inherited) (§8)
+  prompt: string;             // actionMessage(input, state) (§8)
+  tools: ToolHandlers;        // ya filtradas por modo; ver 12.7.3
+  maxSteps: number;           // config.maxAgentSteps
+  signal?: AbortSignal;
+  emit: (event: TurnEvent) => void; // solo text.delta, reasoning.delta, tool.call, tool.result, rate.wait
+};
+
+export type EngineTurnResult = {
+  status: "ok" | "aborted";   // los fallos se lanzan como EngineError
+  usage: Usage;
+  requests: number;           // respuestas del modelo + reintentos por límite
+};
+
+export class EngineError extends Error {
+  constructor(
+    readonly code: "engine_unavailable" | "rate_limited" | "provider_error" | "model_unsupported",
+    message: string,           // en español, sin credenciales ni cuerpos de petición
+  );
+}
+
+export interface Engine {
+  readonly kind: ProviderConfig["kind"];
+  /** Un turno con herramientas. Debe terminar o lanzar; nunca escribe a disco. */
+  runTurn(turn: EngineTurn): Promise<EngineTurnResult>;
+  /** Una llamada sin herramientas con salida validada por Zod (consolidación de memoria, §9.7). */
+  complete<S extends z.ZodType>(args: {
+    system: string; prompt: string; schema: S; signal?: AbortSignal;
+  }): Promise<z.infer<S>>;
+  /** Cierra sesiones y procesos. Lo llama el servidor al apagarse. */
+  close(): Promise<void>;
+}
+```
+
+- **`aiSdkEngine(model: LanguageModel, provider: ProviderConfig, generation)`** (`src/core/agent/engines/ai-sdk.ts`) envuelve el código actual: `streamText` con `toAiSdkTools(handlers)`, `isStepCount(maxSteps)` y el manejo de 429 de §6. Su comportamiento no cambia y las pruebas de hoy siguen pasando sin tocarlas.
+- **`runTurn` (§9.3)** recibe `engine: Engine` en lugar de `model: LanguageModel`. `memoryModel` pasa a ser `memoryEngine?: Engine`. La opción de prueba `buildTools` se conserva.
+- **`chooseModel`** (`src/server/context.ts`) pasa a ser `chooseEngine(context, settingsModel, input, waits) → { ref, engine }`. Para `claude-code` devuelve el motor compartido del proceso: un solo pool de sesiones por servidor, creado la primera vez que se usa. `context.makeModel`, el gancho de las pruebas, pasa a ser `context.makeEngine`.
+
+#### 12.7.3 Herramientas compartidas (`src/core/agent/tools.ts`)
+
+Hoy `buildTools` mezcla dos cosas: la lógica de cada herramienta y su envoltura del AI SDK. Se separan:
+
+```ts
+export type ToolHandler = {
+  name: ToolName;
+  description: string;                  // DESCRIPTIONS[name]
+  schema: z.ZodObject<z.ZodRawShape>;   // toolSchemas[name] (§7)
+  run(input: unknown, callId: string): unknown; // valida con schema, emite tool.call/tool.result, lanza ToolFailure
+};
+export type ToolHandlers = ToolHandler[];
+
+export function toolHandlers(mode: ToolMode, state: TurnState, emit: Emit): ToolHandlers; // solo las de TOOLS_BY_MODE[mode]
+export function toAiSdkTools(handlers: ToolHandlers): ToolSet;  // lo que hoy hace buildTools
+export const buildTools = (mode: ToolMode, state: TurnState, emit: Emit) => toAiSdkTools(toolHandlers(mode, state, emit));
+```
+
+`run` es el único lugar que valida y aplica. Los dos motores lo llaman y ninguno toca `TurnState` por su cuenta. La lista de herramientas por modo (`TOOLS_BY_MODE`) sigue siendo la barrera del invariante del modo comentar.
+
+#### 12.7.4 Motor Claude Code (`src/server/engines/claude-code.ts`)
+
+```ts
+import { createSdkMcpServer, query, tool } from "@anthropic-ai/claude-agent-sdk";
+
+export function claudeCodeEngine(
+  provider: Extract<ProviderConfig, { kind: "claude-code" }>,
+  model: string,
+  deps?: { query?: typeof query; now?: () => number }, // inyectables para pruebas
+): Engine;
+```
+
+**Una sesión por nota.** Un pool interno guarda `Map<string, Session>` con la llave `notePath`. Cada sesión es una sola llamada a `query()` en modo de entrada en streaming:
+
+```ts
+query({
+  prompt: inbox,                 // AsyncIterable<SDKUserMessage>; un mensaje por turno
+  options: {
+    model,
+    effort: provider.effort,
+    systemPrompt: turn.system,   // string: reemplaza el prompt de Claude Code
+    tools: [],                   // ninguna herramienta nativa (Read, Edit, Bash, WebFetch…)
+    mcpServers: { maca: server },// createSdkMcpServer({ name: "maca", tools: [...] })
+    allowedTools: ["mcp__maca__*"],
+    permissionMode: "dontAsk",   // lo que no esté permitido se niega, nunca se pregunta
+    settingSources: [],          // no carga CLAUDE.md, hooks, skills ni plugins del usuario
+    cwd: sessionDir,             // carpeta vacía propia (os.tmpdir()/maca-claude/<hash>); nunca el vault
+    includePartialMessages: true,// para text.delta
+    env: process.env,
+  },
+})
+```
+
+Reglas de la sesión:
+
+1. **Herramientas.** El servidor MCP `maca` registra las 8 herramientas de §7 con `tool(name, description, schema.shape, handler)`. El `handler` llama al `ToolHandlers` del **turno en curso** de esa sesión, en una ranura que se cambia en cada turno. Si la herramienta no está en el modo del turno, o no hay turno en curso, responde `{ isError: true, content: [{ type: "text", text: "tool_not_allowed: …" }] }` sin tocar nada. Un `ToolFailure` también vuelve como `isError: true` con su mensaje, igual que hoy, para que Claude corrija la cita.
+2. **Llave de reciclado.** La sesión guarda `hash(turn.system)`. Si un turno llega con otro `system` (cambió el modo, las instrucciones o el contexto heredado), la sesión se cierra (`close()`) y se abre una nueva. Así el prompt de sistema siempre corresponde al turno.
+3. **Un turno = un mensaje.** `runTurn` empuja `{ type: "user", message: { role: "user", content: turn.prompt }, parent_tool_use_id: null }` al `inbox` y consume mensajes hasta el siguiente `SDKResultMessage`. Traducción a eventos de §6:
+   - `stream_event` con delta de texto → `text.delta`. El razonamiento no se emite: Claude Code no lo entrega legible.
+   - Uso de `mcp__maca__<tool>` → `tool.call` y `tool.result`, emitidos por el handler (12.7.3).
+   - `SDKResultMessage` con `subtype: "success"` → fin del turno. `usage` sale de `result.usage` (`input_tokens`, `output_tokens`). `requests` es el número de `SDKAssistantMessage` del turno. `total_cost_usd` se ignora: es una estimación y no aplica a la suscripción.
+   - `SDKResultMessage` de error (`error_during_execution`, etc.) o `SDKAssistantMessage.error` → `EngineError` (ver 7).
+4. **Límite de pasos.** El handler cuenta las llamadas del turno. Al pasar de `maxSteps`, responde `isError: true` con «límite de pasos alcanzado» y el motor llama a `interrupt()`. El turno termina `ok` con lo que ya se aplicó.
+5. **Abortar.** Si `signal` se aborta, el motor llama a `interrupt()`, espera el `result` y devuelve `status: "aborted"`. La sesión sigue viva. La copia en memoria del turno se descarta como en cualquier turno abortado (S12).
+6. **Vida de la sesión.** Se cierra tras `sessionIdleMinutes` sin turnos. Con `maxSessions` abiertas, abrir otra cierra la menos usada. `Engine.close()` cierra todas. Un turno nunca espera a otra sesión: el mutex del repo (S9) ya serializa los turnos.
+7. **Errores.** Se traducen a `EngineError` con un mensaje fijo en español; el texto original va al log redactado (`redact`, §13):
+   - el SDK no encuentra el ejecutable, o falla la autenticación (sin sesión ni key) → `engine_unavailable`: «Claude Code no está disponible. Instálalo y corre `claude` una vez para iniciar sesión.»
+   - límite de uso o 429 → `rate_limited`: «Claude Code alcanzó tu límite de uso. Espera o cambia de modelo en Ajustes.» No hay reintento automático: el límite de una suscripción dura horas, no segundos.
+   - modelo desconocido → `model_unsupported`.
+   - cualquier otro → `provider_error`.
+   Tras un error la sesión se cierra; el siguiente turno abre una nueva.
+8. **`complete`.** Es una llamada de un solo mensaje sin sesión: `query({ prompt: string, options: { …mismas restricciones, tools: [], mcpServers: {} } })`. El prompt pide JSON. El texto final se valida con `schema`; si no pasa, se reintenta una vez citando el error de Zod. Si vuelve a fallar, lanza `provider_error`.
+
+#### 12.7.5 Estado del motor
+
+`GET /api/providers` (§5) responde para `claude-code` con `{ id, kind, configured, models }`. `configured` sale de `claudeCodeStatus()` (`src/server/engines/claude-code.ts`): `true` si el SDK arranca e inicia sesión. Se sondea con una consulta mínima que se cierra enseguida, y el resultado se guarda 60 s en caché. Nunca se expone qué credencial usó ni datos de la cuenta.
+
+#### 12.7.6 Pruebas (criterios de aceptación)
+
+| # | Criterio | Cómo |
+| --- | --- | --- |
+| E1 | El `.md` no cambia en modo comentar con el motor Claude Code | La prueba del invariante (AC2b) se parametriza por motor. Con `deps.query` falso que intenta llamar `mcp__maca__replace` en una nota en modo comentar, el handler responde `tool_not_allowed`, el `.md` queda idéntico byte por byte y no hay commit con cambios al `.md` |
+| E2 | No hay herramientas nativas ni configuración del usuario | El `query` falso recibe exactamente `tools: []`, `settingSources: []`, `permissionMode: "dontAsk"`, `allowedTools: ["mcp__maca__*"]` y un `cwd` fuera del vault |
+| E3 | Una sesión por nota, reutilizada | Dos turnos seguidos en la misma nota → una sola llamada a `query` y dos mensajes en el `inbox`. Otra nota → otra llamada. Cambiar el modo → la sesión anterior se cierra y se abre una nueva |
+| E4 | Inactividad y límite de sesiones | Con `now` falso: tras `sessionIdleMinutes` la sesión se cierra. Con `maxSessions: 2` y tres notas, se cierra la menos usada |
+| E5 | Abortar deja la sesión viva | Abortar a mitad de turno → `interrupt()` llamado, turno `aborted`, sin escritura a disco; el siguiente turno usa la misma sesión |
+| E6 | Errores | Ejecutable ausente → `engine_unavailable`; límite → `rate_limited`; en los dos, `turn.end` `error` y la sesión cerrada |
+| E7 | Eventos | Un turno falso con texto en streaming y un `comment` produce `turn.start`, `text.delta`, `tool.call`, `tool.result`, `comment.created`, `usage`, `commit`, `turn.end` en ese orden |
+| E8 | Motor del AI SDK sin cambios | La suite actual pasa sin modificar sus expectativas |
+| E9 | Ninguna credencial en logs ni en la API | Con `ANTHROPIC_API_KEY=sk-test-SENTINEL` en el entorno, correr turnos (uno con error) y buscar `SENTINEL` como en AC11 → 0 apariciones |
+| E10 | Prueba real opcional | Marcada `@claude-code`; se corre a mano en una máquina con Claude Code y sesión iniciada: un `think` sobre una nota de prueba deja 0 a 2 comentarios y ningún cambio al `.md` |
+
+#### 12.7.7 Por confirmar al implementar
+
+No se pudieron verificar en la documentación; el primer ticket los confirma y, si algo difiere, se corrige esta sección antes de seguir:
+
+- Los valores exactos de `SDKAssistantMessageError`, para separar autenticación, límite de uso y modelo desconocido (regla 7).
+- Que `tools: []` quite todas las herramientas nativas y que `permissionMode: "dontAsk"` niegue sin preguntar cualquier herramienta fuera de `allowedTools`. Si no, se agrega `canUseTool` que devuelva `deny` para todo lo que no empiece con `mcp__maca__`.
+- El campo de `CallToolResult` para errores (`isError`) en el `tool()` del SDK.
+- Cómo sondear `claudeCodeStatus()` sin gastar cuota: `accountInfo()` de `Query`, o un `query` que se cierra tras el mensaje `system` `init`.
+
+**Fuera de esta sección:** el servidor MCP **externo**, para que Claude, desde cualquier lado, lea y escriba en la libreta. Es otra pieza, con su propia sección cuando toque.
 
 ## 13. Seguridad y secretos
 

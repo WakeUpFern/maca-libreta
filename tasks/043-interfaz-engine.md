@@ -1,6 +1,6 @@
 # 043 — Interfaz `Engine` y motor del AI SDK
 
-**Estado:** pendiente
+**Estado:** en curso
 **Modelo asignado:** opus (cambio transversal: turno, consolidación, selección de modelo y helpers de pruebas; toca el flujo de commits)
 **Historial:** —
 **Plan:** `SPEC.md` §12.7.2

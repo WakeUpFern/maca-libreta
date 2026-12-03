@@ -1,6 +1,6 @@
 # 047 — Ajustes: proveedor Claude Code
 
-**Estado:** aprobado
+**Estado:** integrado (83c8126)
 **Modelo asignado:** sonnet (interfaz con estados y textos nuevos)
 **Historial:**
 - Intento 1 (sonnet, rama `task/047-ui-claude-code` @ c2e5336): aprobado. Selector, aviso, «Esfuerzo» y guardado de `effort` probados (662 pruebas) y verificados en navegador con captura. El estado «no disponible» solo está cubierto por prueba, porque en la máquina `claude` sí estaba disponible.

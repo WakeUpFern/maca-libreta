@@ -111,8 +111,7 @@ export async function loadState(repo: NotesRepo, path: string, turnId: string, a
     content,
     comments: parseCommentsFile(commentsJson, files.comments).comments,
     drawings: parseDrawingsFile(drawingsJson, files.drawings).drawings,
-    sanitizedSvgs: new Map(),
-    layoutRejections: 0,
+    drawingFiles: new Map(),
     tally: { edits: 0, comments: 0, replies: 0, drawings: 0 },
   };
   return { state, settings, hash, files, original: { content, commentsJson, drawingsJson } };
@@ -153,8 +152,8 @@ export async function commitTurnState(
   if (drawings !== (loaded.original.drawingsJson ?? serializeDrawingsFile({ version: 1, drawings: [] }))) {
     files.push({ path: loaded.files.drawings, content: drawings });
   }
-  for (const [id, svg] of state.sanitizedSvgs) {
-    files.push({ path: `${metaDirOf(path)}/drawings/${id}.svg`, content: svg });
+  for (const [file, content] of state.drawingFiles) {
+    files.push({ path: `${metaDirOf(path)}/${file}`, content });
   }
 
   if (args.signal?.aborted) return { sha: null };

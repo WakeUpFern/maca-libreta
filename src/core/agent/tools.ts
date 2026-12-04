@@ -5,8 +5,6 @@ import { newCommentId, reanchorComments } from "../comments-store";
 import { newDrawingId, reanchorDrawings } from "../drawings-store";
 import { applyEdit, type EditOp, editErrorMessage } from "../edit-ops";
 import { type Comment, type Drawing, type Range, toolSchemas } from "../schemas";
-import { checkLayout, layoutFeedback } from "../svg-layout";
-import { drawableElements, sanitizeSvg } from "../svg-sanitize";
 import type { ToolMode, TurnEvent } from "./events";
 
 /** Copia en memoria de la nota durante un turno (S12). Nada de esto toca el disco. */
@@ -16,12 +14,10 @@ export type TurnState = {
   content: string;
   comments: Comment[];
   drawings: Drawing[];
-  readonly sanitizedSvgs: Map<string, string>;
-  layoutRejections: number;
+  /** Contenido de los lienzos creados en el turno, por ruta relativa a la carpeta .meta de la nota. */
+  readonly drawingFiles: Map<string, string>;
   readonly tally: { edits: number; comments: number; replies: number; drawings: number };
 };
-
-const MAX_LAYOUT_REJECTIONS = 2;
 
 export class ToolFailure extends Error {
   constructor(
@@ -46,8 +42,8 @@ export type ToolHandler = {
 export type ToolHandlers = ToolHandler[];
 
 const TOOLS_BY_MODE: Record<ToolMode, readonly ToolName[]> = {
-  comment: ["read_note", "comment", "reply_comment", "draw"],
-  write: ["read_note", "comment", "reply_comment", "draw", "replace", "insert_after", "insert_before", "delete"],
+  comment: ["read_note", "comment", "reply_comment", "canvas"],
+  write: ["read_note", "comment", "reply_comment", "canvas", "replace", "insert_after", "insert_before", "delete"],
   apply: ["read_note", "replace", "insert_after", "insert_before", "delete", "reply_comment"],
 };
 
@@ -55,7 +51,7 @@ const DESCRIPTIONS: Record<ToolName, string> = {
   read_note: "Devuelve el contenido actual de la nota y los comentarios abiertos.",
   comment: "Deja un comentario anclado a una cita literal de la nota.",
   reply_comment: "Responde en el hilo de un comentario existente.",
-  draw: "Dibuja un diagrama SVG a tinta bajo el párrafo de la cita. Sigue la guía de dibujo. El servidor rechaza textos encimados, elementos fuera del lienzo o dibujos casi vacíos y te dice qué corregir.",
+  canvas: "Deja un lienzo (HTML interactivo o markdown) bajo el párrafo de la cita. Sigue la guía del lienzo.",
   replace: "Reemplaza la única ocurrencia de old_text por new_text.",
   insert_after: "Inserta new_text justo después de la única ocurrencia de anchor_text.",
   insert_before: "Inserta new_text justo antes de la única ocurrencia de anchor_text.",
@@ -77,10 +73,10 @@ function locate(state: TurnState, quote: string): Range {
   throw new ToolFailure("quote_not_found", "la cita no aparece en la nota; cópiala literalmente");
 }
 
-/** El SVG de draw llega sin sanitizar: nunca sale en eventos. */
-export function withoutSvg(input: unknown): unknown {
-  if (typeof input !== "object" || input === null || !("svg" in input)) return input;
-  const { svg: _svg, ...rest } = input;
+/** El contenido de canvas puede pesar cientos de KB: no sale en los eventos tool.call (llega en drawing.created). */
+export function withoutContent(input: unknown): unknown {
+  if (typeof input !== "object" || input === null || !("content" in input)) return input;
+  const { content: _content, ...rest } = input;
   return rest;
 }
 
@@ -146,36 +142,33 @@ function runners(state: TurnState, emit: Emit): Runners {
       return { ok: true };
     },
 
-    draw: (input) => {
+    canvas: (input) => {
       const range = locate(state, input.quote);
-      const clean = sanitizeSvg(input.svg);
-      if (!clean.ok) throw new ToolFailure(clean.code, "el SVG no tiene trazos válidos tras sanitizarlo");
-      const issues = checkLayout(clean.svg);
-      if (issues.length > 0 && state.layoutRejections < MAX_LAYOUT_REJECTIONS) {
-        state.layoutRejections++;
-        throw new ToolFailure(
-          "layout_issues",
-          `${layoutFeedback(issues)}\nCorrige y vuelve a llamar draw con el SVG completo.`,
-        );
-      }
       const id = newDrawingId();
       const anchor = createAnchor(state.content, range);
+      const file = `drawings/${id}.${input.format}`;
       const drawing: Drawing = {
         id,
         anchor,
         title: input.title,
         author: state.author,
-        file: `drawings/${id}.svg`,
+        format: input.format,
+        file,
         createdAt: now(),
       };
-      emit({ type: "drawing.start", turnId: state.turnId, drawingId: id, anchor, range, title: input.title });
-      drawableElements(clean.svg).forEach((element, index) => {
-        emit({ type: "drawing.element", turnId: state.turnId, drawingId: id, index, element });
-      });
-      emit({ type: "drawing.end", turnId: state.turnId, drawingId: id });
       state.drawings = [...state.drawings, drawing];
-      state.sanitizedSvgs.set(id, clean.svg);
+      state.drawingFiles.set(file, input.content);
       state.tally.drawings++;
+      emit({
+        type: "drawing.created",
+        turnId: state.turnId,
+        drawingId: id,
+        anchor,
+        range,
+        title: input.title,
+        format: input.format,
+        content: input.content,
+      });
       return { id };
     },
 
@@ -199,7 +192,7 @@ function handler<K extends ToolName>(
     description: DESCRIPTIONS[name],
     schema,
     run(input: unknown, callId: string): unknown {
-      emit({ type: "tool.call", turnId: state.turnId, callId, name, input: withoutSvg(input) });
+      emit({ type: "tool.call", turnId: state.turnId, callId, name, input: withoutContent(input) });
       try {
         const parsed = schema.safeParse(input);
         if (!parsed.success) {
@@ -226,7 +219,7 @@ export function toolHandlers(mode: ToolMode, state: TurnState, emit: Emit): Tool
     read_note: handler("read_note", run.read_note, state, emit),
     comment: handler("comment", run.comment, state, emit),
     reply_comment: handler("reply_comment", run.reply_comment, state, emit),
-    draw: handler("draw", run.draw, state, emit),
+    canvas: handler("canvas", run.canvas, state, emit),
     replace: handler("replace", run.replace, state, emit),
     insert_after: handler("insert_after", run.insert_after, state, emit),
     insert_before: handler("insert_before", run.insert_before, state, emit),

@@ -176,7 +176,7 @@ export function collectOutputs(): { collect: (event: TurnEvent) => void; outputs
         case "comment.replied":
           outputs.push(event.message.body);
           break;
-        case "drawing.start":
+        case "drawing.created":
           outputs.push(`Dibujo: ${event.title}`);
           break;
         case "commit":

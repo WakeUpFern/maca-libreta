@@ -1,28 +1,21 @@
 import { describe, expect, it } from "vitest";
 import { cargarComportamiento } from "../../../src/core/agent/comportamiento";
 import type { TurnInput } from "../../../src/core/agent/events";
-import { DRAWING_EXAMPLES, DRAWING_GUIDE, actionMessage, systemPrompt } from "../../../src/core/agent/prompts";
-import { checkLayout } from "../../../src/core/svg-layout";
-import { sanitizeSvg } from "../../../src/core/svg-sanitize";
+import { CANVAS_GUIDE, actionMessage, systemPrompt } from "../../../src/core/agent/prompts";
 
-describe("guía de dibujo", () => {
+describe("guía del lienzo", () => {
   it("comment y write la incluyen; apply no", () => {
-    expect(systemPrompt("comment", "")).toContain(DRAWING_GUIDE);
-    expect(systemPrompt("write", "")).toContain(DRAWING_GUIDE);
-    expect(systemPrompt("apply", "")).not.toContain(DRAWING_GUIDE);
+    expect(systemPrompt("comment", "")).toContain(CANVAS_GUIDE);
+    expect(systemPrompt("write", "")).toContain(CANVAS_GUIDE);
+    expect(systemPrompt("apply", "")).not.toContain(CANVAS_GUIDE);
   });
 
-  it.each(DRAWING_EXAMPLES.map((svg, index) => [index + 1, svg] as const))(
-    "el ejemplo %i pasa sanitizeSvg y checkLayout sin problemas",
-    (_n, svg) => {
-      expect(DRAWING_GUIDE).toContain(svg);
-      const clean = sanitizeSvg(svg);
-      expect(clean.ok).toBe(true);
-      if (!clean.ok) return;
-      expect(clean.elementCount).toBeGreaterThanOrEqual(4);
-      expect(checkLayout(clean.svg)).toEqual([]);
-    },
-  );
+  it("solo fija el contrato: sin red, ancho completo y tema, sin reglas de estilo", () => {
+    expect(CANVAS_GUIDE).toMatch(/no hay red/i);
+    expect(CANVAS_GUIDE).toContain("100 %");
+    expect(CANVAS_GUIDE).toContain("prefers-color-scheme");
+    expect(CANVAS_GUIDE).not.toMatch(/\bsvg\b|viewBox|font-size/i);
+  });
 });
 
 describe("systemPrompt", () => {

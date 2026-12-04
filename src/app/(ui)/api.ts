@@ -21,7 +21,7 @@ const NoteDoc = z.object({
   hash: z.string(),
   settings: NoteSettings,
   comments: z.array(Comment.extend({ range: Range.nullable() })),
-  drawings: z.array(Drawing.extend({ range: Range.nullable(), svg: z.string() })),
+  drawings: z.array(Drawing.extend({ range: Range.nullable(), content: z.string() })),
 });
 const SaveResult = z.object({ hash: z.string() });
 const ProviderList = z.object({

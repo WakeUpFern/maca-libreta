@@ -117,7 +117,7 @@ describe("modo de prueba MACA_TEST_MODEL=mock", () => {
         }),
       ),
     );
-    expect(types(draw)).toEqual(expect.arrayContaining(["drawing.start", "drawing.element", "drawing.end", "commit"]));
+    expect(types(draw)).toEqual(expect.arrayContaining(["drawing.created", "commit"]));
     expect(draw.at(-1)).toMatchObject({ type: "turn.end", status: "ok" });
   });
 

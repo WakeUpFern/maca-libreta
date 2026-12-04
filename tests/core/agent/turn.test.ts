@@ -176,7 +176,7 @@ describe("runTurn think (solo comenta)", () => {
     const { result, events } = await turn({ action: "think", path: NOTE }, model);
 
     const offered = (model.doStreamCalls[0]?.tools ?? []).map((t) => t.name).sort();
-    expect(offered).toEqual(["comment", "draw", "read_note", "reply_comment"]);
+    expect(offered).toEqual(["canvas", "comment", "read_note", "reply_comment"]);
     const replaceResult = ofType(events, "tool.result").find((e) => e.name === "replace");
     expect(replaceResult?.ok).toBe(false);
     expect(replaceResult?.error).toMatch(/NoSuchTool|unavailable tool/);
@@ -237,99 +237,49 @@ describe("runTurn think (solo comenta)", () => {
     expect(await git("status", "--porcelain")).toBe("");
   });
 
-  it("AC8: draw guarda el svg y su entrada, con drawing.element en orden", async () => {
-    const svg =
-      '<svg viewBox="0 0 640 200"><path d="M0 0 L10 10" stroke="currentColor" fill="none"/><line x1="0" y1="0" x2="5" y2="5" stroke="currentColor"/><circle cx="3" cy="3" r="2" stroke="currentColor" fill="none"/><path d="M20 20 L30 30" stroke="currentColor" fill="none"/></svg>';
+  it("AC8: canvas html guarda el documento tal cual, lo emite en drawing.created y no cambia la nota", async () => {
+    const html = "<!doctype html><p id=x>hola</p><script>document.getElementById('x').textContent='listo'</script>";
     const selection = { text: "La casa es grande.", range: { from: TEXT.indexOf("La casa"), to: TEXT.indexOf("La casa") + 18 } };
-    const model = scripted([[{ tool: "draw", input: { quote: "La casa es grande.", title: "Casa", svg } }]]);
+    const model = scripted([[{ tool: "canvas", input: { quote: "La casa es grande.", title: "Casa", format: "html", content: html } }]]);
 
     const { result, events } = await turn({ action: "ask", path: NOTE, message: "Dibuja esto", selection }, model);
 
     expect(result.status).toBe("ok");
-    const drawingEvents = events.filter((e) => e.type.startsWith("drawing."));
-    expect(drawingEvents.map((e) => e.type)).toEqual([
-      "drawing.start",
-      "drawing.element",
-      "drawing.element",
-      "drawing.element",
-      "drawing.element",
-      "drawing.end",
-    ]);
-    const elements = ofType(events, "drawing.element");
-    expect(elements.map((e) => e.index)).toEqual([0, 1, 2, 3]);
-    expect(elements.map((e) => e.element.match(/^<(\w+)/)?.[1])).toEqual(["path", "line", "circle", "path"]);
+    const created = ofType(events, "drawing.created");
+    expect(created).toHaveLength(1);
+    expect(created[0]).toMatchObject({ title: "Casa", format: "html", content: html });
+    expect(JSON.stringify(ofType(events, "tool.call"))).not.toContain("document.getElementById");
 
     const index = DrawingsFile.parse(JSON.parse(await onDisk(`${META}/drawings.json`)));
     expect(index.drawings).toHaveLength(1);
     const [drawing] = index.drawings;
-    expect(drawing?.file).toBe(`drawings/${drawing?.id}.svg`);
+    expect(drawing).toMatchObject({ format: "html", file: `drawings/${drawing?.id}.html` });
     expect(drawing?.anchor.exact).toBe("La casa es grande.");
-    expect(elements.every((e) => e.drawingId === drawing?.id)).toBe(true);
-    expect(await onDisk(`${META}/${drawing?.file}`)).toContain("<circle");
+    expect(created[0]?.drawingId).toBe(drawing?.id);
+    expect(await onDisk(`${META}/${drawing?.file}`)).toBe(html);
     expect(await onDisk(NOTE)).toBe(TEXT);
     expect((await git("log", "-1", "--format=%s")).trim()).toBe("ai(comment): 1 dibujo");
   });
 
-  it("AC9: draw con <script> y onload guarda y emite el svg sin ellos", async () => {
-    const svg =
-      '<svg viewBox="0 0 640 100" onload="alert(1)"><script>alert(2)</script><path d="M0 0 L5 5" stroke="currentColor" onload="alert(3)"/><path d="M10 0 L15 5" stroke="currentColor"/><path d="M20 0 L25 5" stroke="currentColor"/><path d="M30 0 L35 5" stroke="currentColor"/></svg>';
-    const model = scripted([[{ tool: "draw", input: { quote: "El perro come pan.", title: "Perro", svg } }]]);
+  it("canvas md se guarda como .md", async () => {
+    const selection = { text: "El perro come pan.", range: { from: TEXT.indexOf("El perro"), to: TEXT.indexOf("El perro") + 18 } };
+    const model = scripted([[{ tool: "canvas", input: { quote: "El perro come pan.", title: "Perro", format: "md", content: "# Hola\n\n**negrita**" } }]]);
 
-    const { result, events } = await turn(
-      { action: "ask", path: NOTE, message: "Dibuja esto", selection: { text: "El perro come pan.", range: { from: TEXT.indexOf("El perro"), to: TEXT.indexOf("El perro") + 18 } } },
-      model,
-    );
+    const { result } = await turn({ action: "ask", path: NOTE, message: "Dibuja esto", selection }, model);
 
     expect(result.status).toBe("ok");
     const [drawing] = DrawingsFile.parse(JSON.parse(await onDisk(`${META}/drawings.json`))).drawings;
-    const saved = await onDisk(`${META}/${drawing?.file}`);
-    expect(saved).toContain("<path");
-    expect(saved).not.toMatch(/script|onload|alert/i);
-    const streamed = JSON.stringify(events);
-    expect(streamed).not.toMatch(/script|onload|alert/i);
+    expect(drawing).toMatchObject({ format: "md", file: `drawings/${drawing?.id}.md` });
+    expect(await onDisk(`${META}/${drawing?.file}`)).toBe("# Hola\n\n**negrita**");
   });
 
-  describe("revisión de composición de draw", () => {
-    const CROWDED =
-      '<svg viewBox="0 0 640 200"><text x="100" y="40">Entrenar</text><text x="120" y="40">Predecir</text><path d="M24 80 L100 80" stroke="currentColor"/><path d="M24 120 L100 120" stroke="currentColor"/></svg>';
-    const CLEAN =
-      '<svg viewBox="0 0 640 200"><text x="100" y="40">Entrenar</text><text x="300" y="40">Predecir</text><path d="M24 80 L100 80" stroke="currentColor"/><path d="M24 120 L100 120" stroke="currentColor"/></svg>';
-    const quote = "La casa es grande.";
-    const selection = { text: quote, range: { from: TEXT.indexOf("La casa"), to: TEXT.indexOf("La casa") + 18 } };
-    const drawCall = (svg: string): Call => ({ tool: "draw", input: { quote, title: "Casa", svg } });
+  it("canvas no aplica reglas de diseño: el primer intento se guarda", async () => {
+    const selection = { text: "La casa es grande.", range: { from: TEXT.indexOf("La casa"), to: TEXT.indexOf("La casa") + 18 } };
+    const model = scripted([[{ tool: "canvas", input: { quote: "La casa es grande.", title: "x", format: "html", content: "<b>.</b>" } }]]);
 
-    it("el primer draw con problemas falla con layout_issues sin guardar nada; el corregido se guarda", async () => {
-      const model = scripted([[drawCall(CROWDED)], [drawCall(CLEAN)]]);
+    const { events } = await turn({ action: "ask", path: NOTE, message: "Dibuja esto", selection }, model);
 
-      const { result, events } = await turn({ action: "ask", path: NOTE, message: "Dibuja esto", selection }, model);
-
-      const results = ofType(events, "tool.result");
-      expect(results.map((r) => r.ok)).toEqual([false, true]);
-      expect(results[0]?.error).toContain("layout_issues");
-      expect(results[0]?.error).toContain('"Entrenar" y "Predecir" se enciman');
-      expect(events.filter((e) => e.type.startsWith("drawing.")).map((e) => e.type)).toEqual([
-        "drawing.start",
-        "drawing.element",
-        "drawing.element",
-        "drawing.element",
-        "drawing.element",
-        "drawing.end",
-      ]);
-      expect(result.status).toBe("ok");
-      const { drawings } = DrawingsFile.parse(JSON.parse(await onDisk(`${META}/drawings.json`)));
-      expect(drawings).toHaveLength(1);
-      expect(await onDisk(`${META}/${drawings[0]?.file}`)).toContain('x="300"');
-    });
-
-    it("al tercer draw con problemas se acepta tal cual", async () => {
-      const model = scripted([[drawCall(CROWDED)], [drawCall(CROWDED)], [drawCall(CROWDED)]]);
-
-      const { events } = await turn({ action: "ask", path: NOTE, message: "Dibuja esto", selection }, model);
-
-      expect(ofType(events, "tool.result").map((r) => r.ok)).toEqual([false, false, true]);
-      const { drawings } = DrawingsFile.parse(JSON.parse(await onDisk(`${META}/drawings.json`)));
-      expect(drawings).toHaveLength(1);
-    });
+    expect(ofType(events, "tool.result").map((r) => r.ok)).toEqual([true]);
   });
 
   it("abortar a mitad -> aborted, sin escribir nada", async () => {

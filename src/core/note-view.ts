@@ -7,7 +7,7 @@ import { metaDirOf, normalizeNotePath } from "./paths";
 import { NoteSettings, type NoteView } from "./schemas";
 import { sanitizeSvg } from "./svg-sanitize";
 
-const SVG_FILE = /^drawings\/d_[0-9A-Z]{26}\.svg$/;
+const DRAWING_FILE = /^drawings\/d_[0-9A-Z]{26}\.(svg|html|md)$/;
 
 function metaPaths(path: string) {
   const dir = metaDirOf(path);
@@ -19,7 +19,7 @@ function metaPaths(path: string) {
   };
 }
 
-/** Arma NoteView leyendo .md, settings.json, comments.json, drawings.json y cada .svg (re-sanitizado al servir). No escribe. */
+/** Arma NoteView leyendo .md, settings.json, comments.json, drawings.json y cada archivo de dibujo (el SVG se re-sanitiza al servir; html y md se entregan tal cual). No escribe. */
 export async function loadNoteView(repo: NotesRepo, path: string): Promise<NoteView> {
   const notePath = normalizeNotePath(path);
   const { content, hash } = await repo.readNote(notePath);
@@ -36,12 +36,17 @@ export async function loadNoteView(repo: NotesRepo, path: string): Promise<NoteV
 
   const served: NoteView["drawings"] = [];
   for (const drawing of drawings.drawings) {
-    if (!SVG_FILE.test(drawing.file)) {
+    if (!DRAWING_FILE.test(drawing.file) || !drawing.file.endsWith(`.${drawing.format}`)) {
       throw new RepoError("invalid_meta", `ruta de dibujo inválida en ${meta.drawings}`, { file: drawing.file });
     }
     const raw = await repo.readFile(`${meta.dir}/${drawing.file}`);
     if (raw === null) {
-      log.error("dibujo sin archivo svg", { note: notePath, id: drawing.id });
+      log.error("dibujo sin archivo", { note: notePath, id: drawing.id });
+      continue;
+    }
+    const range = drawings.ranges.get(drawing.id) ?? null;
+    if (drawing.format !== "svg") {
+      served.push({ ...drawing, range, content: raw });
       continue;
     }
     const clean = sanitizeSvg(raw);
@@ -49,7 +54,7 @@ export async function loadNoteView(repo: NotesRepo, path: string): Promise<NoteV
       log.error("svg de dibujo no sanitizable", { note: notePath, id: drawing.id, code: clean.code });
       continue;
     }
-    served.push({ ...drawing, range: drawings.ranges.get(drawing.id) ?? null, svg: clean.svg });
+    served.push({ ...drawing, range, content: clean.svg });
   }
 
   return {

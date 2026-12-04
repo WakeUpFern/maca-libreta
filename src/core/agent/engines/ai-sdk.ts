@@ -12,7 +12,7 @@ import { generationSettings } from "../../generation";
 import type { RateWaitSink } from "../../rate-limit";
 import type { GenerationParams, ProviderConfig, Usage } from "../../schemas";
 import { type Engine, EngineError, type EngineSpent, type EngineTurnResult } from "../engine";
-import { toAiSdkTools, withoutSvg } from "../tools";
+import { toAiSdkTools, withoutContent } from "../tools";
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -108,7 +108,7 @@ export function aiSdkEngine(args: {
             case "tool-call":
               if (part.invalid) {
                 invalidCalls.add(part.toolCallId);
-                emit({ type: "tool.call", turnId, callId: part.toolCallId, name: part.toolName, input: withoutSvg(part.input) });
+                emit({ type: "tool.call", turnId, callId: part.toolCallId, name: part.toolName, input: withoutContent(part.input) });
               }
               break;
             case "tool-error":

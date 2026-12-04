@@ -16,7 +16,7 @@ import {
 } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { type Engine, EngineError, type EngineErrorCode, type EngineSpent, type EngineTurn, type EngineTurnResult } from "../../core/agent/engine";
-import { type ToolName, ToolFailure, toolCatalog, withoutSvg } from "../../core/agent/tools";
+import { type ToolName, ToolFailure, toolCatalog, withoutContent } from "../../core/agent/tools";
 import { log } from "../../core/log";
 import type { ProviderConfig, Usage } from "../../core/schemas";
 
@@ -345,7 +345,7 @@ export function claudeCodeEngine(
     active.calls++;
     const callId = `${turn.turnId}_c${active.calls}`;
     const refuse = (text: string): ToolResult => {
-      turn.emit({ type: "tool.call", turnId: turn.turnId, callId, name, input: withoutSvg(args) });
+      turn.emit({ type: "tool.call", turnId: turn.turnId, callId, name, input: withoutContent(args) });
       turn.emit({ type: "tool.result", turnId: turn.turnId, callId, name, ok: false, error: text });
       return failure(text);
     };

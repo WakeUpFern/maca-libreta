@@ -417,9 +417,7 @@ SSE con `event: <tipo>` y `data: <JSON>`. Cada evento lleva `turnId`. El cliente
 | `tool.result` | `{ callId, name, ok: boolean, error?: string }` | Resultado (incluye fallos de `replace` ambiguos) |
 | `comment.created` | `{ comment: Comment & { range } }` | Comentario nuevo (aún no en disco) |
 | `comment.replied` | `{ commentId, message: ThreadMessage }` | Respuesta en un hilo |
-| `drawing.start` | `{ drawingId, anchor, range, title, format }` | Empieza un lienzo (`format`: svg, html o md; S33) |
-| `drawing.element` | `{ drawingId, index, element: string }` | Un elemento SVG completo y ya sanitizado (solo lienzos `svg`) |
-| `drawing.end` | `{ drawingId }` | Dibujo completo |
+| `drawing.created` | `{ drawingId, anchor, range, title, format, content }` | Un lienzo completo (`format`: html o md; S33, ticket 061). Reemplaza a `drawing.start`, `drawing.element` y `drawing.end`, que ya no se emiten |
 | `note.preview` | `{ content }` | Contenido en memoria tras una edición (turnos con juego `write`) |
 | `reasoning.delta` | `{ text }` | Razonamiento del modelo (`reasoning_content`), si el proveedor lo transmite. Solo se muestra; nunca se guarda ni entra al historial |
 | `usage` | `Usage` | Al final del turno |
@@ -430,7 +428,7 @@ SSE con `event: <tipo>` y `data: <JSON>`. Cada evento lleva `turnId`. El cliente
 | `buddy.reading` | `{ type, notePath }` | Evento del buddy, no de turno: se publica cuando pasa las reglas de silencio (§9.4) y empieza a decidir, antes de `turn.start`. No se publica si calla por esas reglas. |
 | `error` | `{ code, message }` | Antes de `turn.end` con `status: "error"`. Códigos del ejecutor: `comment_not_found`, `invariant_violation`, `hash_mismatch` (la nota cambió en disco durante un turno que la edita), `model_error`, `invalid_path`, `internal` y los de `RepoError`. Códigos del motor (`EngineError`, §12.7.2): `engine_unavailable`, `rate_limited`, `provider_error`, `model_unsupported`, `model_error` |
 
-**Streaming de dibujos (solo `svg`, S33).** Si el proveedor transmite la entrada de la herramienta en partes, el servidor extrae cada elemento SVG en cuanto se cierra, lo sanitiza y emite `drawing.element`. Si no, emite todos al recibir la llamada completa. La animación del cliente es la misma en ambos casos. Un `canvas` (`html` o `md`) llega entero en la llamada: el servidor lo guarda y emite `drawing.start` y `drawing.end`, sin `drawing.element`.
+**Streaming de dibujos (retirado en 061).** Los lienzos nuevos llegan enteros en `drawing.created`; los SVG viejos se muestran estáticos, sin animación de trazos, y `svg-layout` ya no existe. Lo que sigue es histórico. Si el proveedor transmite la entrada de la herramienta en partes, el servidor extrae cada elemento SVG en cuanto se cierra, lo sanitiza y emite `drawing.element`. Si no, emite todos al recibir la llamada completa. La animación del cliente es la misma en ambos casos. Un `canvas` (`html` o `md`) llega entero en la llamada: el servidor lo guarda y emite `drawing.start` y `drawing.end`, sin `drawing.element`.
 
 **Límite de peticiones (ticket 026).** `resolveModel` envuelve `fetch` con `rateLimitedFetch` (`src/core/rate-limit.ts`): ante un 429 espera `Retry-After` (máx. 65 s) o 20 s y luego 40 s, y reintenta hasta 2 veces; un 5xx se reintenta una vez tras 2 s. `streamText` usa `maxRetries: 0`. `turn.end` lleva `requests` (pasos + reintentos por límite; lo cuenta el motor). En `aiSdkEngine` (§12.7.2), un `APICallError` 429 termina en el código `rate_limited` con mensaje en español; otro estado, en `provider_error`.
 
@@ -799,6 +797,8 @@ Lo de esta sección aplica a los lienzos `svg`. Los `html` y `md` no tienen traz
 ```
 
 - El HTML nunca se inserta en el DOM de Maca.
+- Si el HTML abre con `<!doctype …>`, la CSP va justo después del doctype (antes del doctype el navegador entraría en modo quirks); en otro caso va al inicio. Tras la CSP se inyecta un script corto que mide `document.documentElement.offsetHeight` y lo manda con el `postMessage` de altura. El iframe lleva además `referrerpolicy="no-referrer"`.
+- **Riesgo residual conocido.** La CSP bloquea todo pedido de red desde el documento, pero ningún navegador permite bloquear con CSP que el iframe navegue a sí mismo (`location = …`, `<meta http-equiv="refresh">`, un enlace). Un lienzo malicioso podría así mandar a un servidor externo datos que el propio modelo escribió en él. El iframe nunca ve la nota ni la API de Maca; el riesgo se limita a lo que el modelo puso en el lienzo (por ejemplo, tras una inyección de prompt en un texto pegado).
 - La altura llega por `postMessage({ type: "maca:altura", alto })`. El padre acepta solo mensajes cuyo `event.source` sea ese iframe, y limita el alto a 4000 px. Un mensaje de otra fuente se ignora.
 - Los comentarios (`HiloComentario`) muestran su cuerpo como markdown con el mismo renderizador sanitizado.
 - Sin reglas de estilo. `lienzo.md` (§8) fija solo el contrato: documento autocontenido, sin red (todo pedido externo falla), ocupa el 100 % del ancho, y usa `prefers-color-scheme` si le importa el tema.

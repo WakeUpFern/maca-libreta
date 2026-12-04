@@ -97,7 +97,7 @@ describe("runTurn con un Engine", () => {
     expect(result.status).toBe("ok");
     expect(fake.turns).toHaveLength(1);
     expect(fake.turns[0]).toMatchObject({ notePath: NOTE, mode: "comment", maxSteps: config(false).maxAgentSteps });
-    expect(fake.turns[0]?.tools.map((t) => t.name)).toEqual(["read_note", "comment", "reply_comment", "draw"]);
+    expect(fake.turns[0]?.tools.map((t) => t.name)).toEqual(["read_note", "comment", "reply_comment", "canvas"]);
     expect(events.map((e) => e.type)).toEqual([
       "turn.start",
       "text.delta",

@@ -232,7 +232,7 @@ describe("TurnRequest", () => {
 describe("toolSchemas", () => {
   it("expone las siete herramientas de edición y de comentario de §7.2", () => {
     expect(Object.keys(toolSchemas).sort()).toEqual(
-      ["comment", "delete", "draw", "insert_after", "insert_before", "read_note", "reply_comment", "replace"].sort(),
+      ["canvas", "comment", "delete", "insert_after", "insert_before", "read_note", "reply_comment", "replace"].sort(),
     );
   });
 

@@ -98,15 +98,22 @@ const REHYPE: NonNullable<ComponentProps<typeof Markdown>["rehypePlugins"]> = [
   [rehypeSanitize, esquema],
 ];
 
+/** Markdown con la lista blanca de la vista previa: el único renderizador para texto que no es de Maca. */
+export function MarkdownSeguro({ texto }: { texto: string }) {
+  return (
+    <Markdown remarkPlugins={REMARK} rehypePlugins={REHYPE}>
+      {texto}
+    </Markdown>
+  );
+}
+
 export function VistaPrevia({ texto }: { texto: string }) {
   return (
     <div className="previa" data-testid="vista-previa">
       {texto.trim() === "" ? (
         <p>La nota está vacía. Escribe en el editor para verla aquí.</p>
       ) : (
-        <Markdown remarkPlugins={REMARK} rehypePlugins={REHYPE}>
-          {texto}
-        </Markdown>
+        <MarkdownSeguro texto={texto} />
       )}
     </div>
   );

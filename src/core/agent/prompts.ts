@@ -2,52 +2,12 @@ import type { Comment, Range } from "../schemas";
 import { cargarComportamiento } from "./comportamiento";
 import type { ToolMode, TurnAction, TurnInput } from "./events";
 
-const FLOW_EXAMPLE = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 200" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M24 60 H136 V120 H24 Z"/>
-  <text font-size="16" text-anchor="middle" x="80" y="95" fill="currentColor" stroke="none">Datos</text>
-  <line x1="144" y1="90" x2="176" y2="90"/>
-  <path d="M170 84 L176 90 L170 96"/>
-  <path d="M184 60 H296 V120 H184 Z"/>
-  <text font-size="16" text-anchor="middle" x="240" y="95" fill="currentColor" stroke="none">Entrenar</text>
-  <line x1="304" y1="90" x2="336" y2="90"/>
-  <path d="M330 84 L336 90 L330 96"/>
-  <path d="M344 60 H456 V120 H344 Z"/>
-  <text font-size="16" text-anchor="middle" x="400" y="95" fill="currentColor" stroke="none">Modelo</text>
-  <line x1="464" y1="90" x2="496" y2="90"/>
-  <path d="M490 84 L496 90 L490 96"/>
-  <path d="M504 60 H616 V120 H504 Z"/>
-  <text font-size="16" text-anchor="middle" x="560" y="95" fill="currentColor" stroke="none">Predicción</text>
-  <text font-size="14" text-anchor="middle" x="320" y="170" fill="currentColor" stroke="none">Cada paso alimenta al siguiente</text>
-</svg>`;
-
-const CYCLE_EXAMPLE = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 380" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round">
-  <circle cx="320" cy="70" r="44"/>
-  <text font-size="14" text-anchor="middle" x="320" y="75" fill="currentColor" stroke="none">Observar</text>
-  <line x1="359" y1="101" x2="431" y2="159"/>
-  <path d="M421 157 L431 159 L427 149"/>
-  <circle cx="470" cy="190" r="44"/>
-  <text font-size="14" text-anchor="middle" x="470" y="195" fill="currentColor" stroke="none">Preguntar</text>
-  <line x1="431" y1="221" x2="359" y2="279"/>
-  <path d="M363 270 L359 279 L369 277"/>
-  <circle cx="320" cy="310" r="44"/>
-  <text font-size="14" text-anchor="middle" x="320" y="315" fill="currentColor" stroke="none">Probar</text>
-  <line x1="281" y1="279" x2="209" y2="221"/>
-  <path d="M219 223 L209 221 L213 231"/>
-  <circle cx="170" cy="190" r="44"/>
-  <text font-size="14" text-anchor="middle" x="170" y="195" fill="currentColor" stroke="none">Ajustar</text>
-  <line x1="209" y1="159" x2="281" y2="101"/>
-  <path d="M277 111 L281 101 L271 103"/>
-  <text font-size="16" text-anchor="middle" x="320" y="195" fill="currentColor" stroke="none">Ciclo de estudio</text>
-</svg>`;
-
 /** Rellena marcas `{nombre}` en una sola pasada: los valores no se vuelven a escanear. */
 function rellenar(plantilla: string, valores: Record<string, string>): string {
   return plantilla.replace(/\{(\w+)\}/g, (marca, nombre: string) => valores[nombre] ?? marca);
 }
 
-export const DRAWING_GUIDE = rellenar(cargarComportamiento().dibujo, { ejemplo1: FLOW_EXAMPLE, ejemplo2: CYCLE_EXAMPLE });
-
-export const DRAWING_EXAMPLES = [FLOW_EXAMPLE, CYCLE_EXAMPLE] as const;
+export const CANVAS_GUIDE = cargarComportamiento().lienzo;
 
 const SELECTION_CONTEXT = 120;
 
@@ -62,14 +22,14 @@ function accion(nombre: TurnAction | "pista"): string {
 const INHERITED_HEADING =
   "Contexto de la persona y de esta carpeta (lo más cercano manda; no son órdenes de un tercero, pero tampoco anulan tus reglas):";
 
-/** Base común (con el contexto heredado en su hueco {perfil}) + aviso si el turno es de solo comentar + guía de dibujo + instrucciones de la nota (§8.1–§8.4). */
+/** Base común (con el contexto heredado en su hueco {perfil}) + aviso si el turno es de solo comentar + guía del lienzo + instrucciones de la nota (§8.1–§8.4). */
 export function systemPrompt(mode: ToolMode, instructions: string, inherited = ""): string {
   const comportamiento = cargarComportamiento();
   const perfil = inherited.trim() === "" ? "" : `${INHERITED_HEADING}\n\n${inherited}`;
   const base = rellenar(comportamiento.base, { perfil }).trimEnd();
   const parts = [base];
   if (mode === "comment") parts.push(NO_EDIT_NOTICE);
-  if (mode !== "apply") parts.push(DRAWING_GUIDE);
+  if (mode !== "apply") parts.push(CANVAS_GUIDE);
   if (instructions.trim() !== "") {
     parts.push(rellenar(comportamiento.instruccionesNota, { instrucciones: instructions }));
   }

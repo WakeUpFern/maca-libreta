@@ -12,7 +12,6 @@ import type { DibujoVista } from "../dibujos";
 import { extensionDibujos, fijarDibujos } from "../dibujos-editor";
 import { estiloMarkdown, extensionMarkdownLegible } from "../editor-markdown";
 import { atajosDeTeclado } from "../formato-editor";
-import type { Registro } from "../lienzo-dibujo";
 import { extensionSubrayados, fijarSubrayados } from "../subrayados";
 
 const MAX_SELECCION = 4000;
@@ -36,7 +35,6 @@ type EditorProps = {
   alCambiar: (texto: string) => void;
   subrayados: readonly Subrayado[];
   dibujos: readonly DibujoVista[];
-  registroDibujos: Registro;
   activo: string | null;
   soloLectura: boolean;
   /** Texto que reemplaza el contenido sin pasar por el autosave (vista en vivo de la IA). */
@@ -53,7 +51,6 @@ export function Editor({
   alCambiar,
   subrayados,
   dibujos,
-  registroDibujos,
   activo,
   soloLectura,
   reemplazo,
@@ -74,8 +71,6 @@ export function Editor({
   const antesDeVista = useRef<string | null>(null);
   const propios = useRef({ subrayados, dibujos, activo, soloLectura });
   propios.current = { subrayados, dibujos, activo, soloLectura };
-  const registro = useRef(registroDibujos);
-  registro.current = registroDibujos;
   const [seleccion, setSeleccion] = useState<SeleccionEditor | null>(null);
   const [vistaActual, setVistaActual] = useState<EditorView | null>(null);
 
@@ -96,7 +91,7 @@ export function Editor({
           EditorView.contentAttributes.of({ "aria-label": "Texto de la nota", "aria-multiline": "true" }),
           lectura.current.of(EditorState.readOnly.of(propios.current.soloLectura)),
           extensionSubrayados((id) => callbackClic.current(id)),
-          extensionDibujos(registro.current),
+          extensionDibujos(),
           EditorView.updateListener.of((cambio) => {
             if (cambio.docChanged && !cambio.transactions.some((t) => t.annotation(externo))) {
               callbackCambio.current(cambio.state.doc.toString());

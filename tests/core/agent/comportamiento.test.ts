@@ -32,7 +32,7 @@ describe("cargarComportamiento", () => {
     const comportamiento = cargarComportamiento();
     expect(comportamiento.base.startsWith("Eres el compañero de pensamiento de Maca Libreta.")).toBe(true);
     expect(comportamiento.base).toContain("Cambia el texto de la nota solo cuando la persona lo pide de forma explícita");
-    expect(comportamiento.dibujo).toContain("{ejemplo1}");
+    expect(comportamiento.lienzo).toContain("canvas");
     expect(comportamiento.instruccionesNota).toContain("{instrucciones}");
     expect(Object.keys(comportamiento.acciones)).toEqual(["think", "pista", "ask", "reply", "apply"]);
   });

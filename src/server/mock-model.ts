@@ -12,8 +12,15 @@ export const MOCK_MODEL_REF: ModelRef = { provider: "ai", model: "test" };
 
 type Call = { tool: string; input: Record<string, unknown> };
 
-const SVG =
-  '<svg viewBox="0 0 640 120"><path d="M20 80 C 160 10, 320 110, 620 40" stroke="currentColor" fill="none"/><circle cx="320" cy="60" r="24" stroke="currentColor" fill="none"/><line x1="40" y1="110" x2="200" y2="110" stroke="currentColor"/><text x="320" y="24" text-anchor="middle" font-size="16">Idea</text></svg>';
+const CANVAS_HTML = `<!doctype html><html><body style="margin:0;font:16px sans-serif">
+<p id="estado">sin ejecutar</p>
+<script>
+const intentos = [];
+const pedido = fetch("/api/notes").then(() => intentos.push("fetch:abierto"), () => intentos.push("fetch:bloqueado"));
+try { intentos.push(parent.document ? "parent:abierto" : "parent:vacio"); } catch { intentos.push("parent:bloqueado"); }
+try { intentos.push(document.cookie === undefined ? "cookie:vacio" : "cookie:abierto"); } catch { intentos.push("cookie:bloqueado"); }
+pedido.then(() => { document.getElementById("estado").textContent = "script corrió " + intentos.join(" "); });
+</script></body></html>`;
 
 function occurrences(text: string, needle: string): number {
   return needle === "" ? 0 : text.split(needle).length - 1;
@@ -44,12 +51,12 @@ async function scriptFor(repo: NotesRepo, input: TurnInput): Promise<Call[]> {
       }
       return [
         { tool: "comment", input: { quote, kind: "question", body: "Comentario de prueba del modelo simulado." } },
-        ...(/dibuja/i.test(input.message) ? [{ tool: "draw", input: { quote, title: "Boceto de prueba", svg: SVG } }] : []),
+        ...(/dibuja/i.test(input.message) ? [{ tool: "canvas", input: { quote, title: "Lienzo de prueba", format: "html", content: CANVAS_HTML } }] : []),
       ];
     case "think":
       return [
         { tool: "comment", input: { quote, kind: "explanation", body: "Comentario de prueba del modelo simulado." } },
-        { tool: "draw", input: { quote, title: "Boceto de prueba", svg: SVG } },
+        { tool: "canvas", input: { quote, title: "Lienzo de prueba", format: "html", content: CANVAS_HTML } },
       ];
     case "reply":
       return [{ tool: "reply_comment", input: { commentId: input.commentId, body: "Respuesta de prueba del modelo simulado." } }];

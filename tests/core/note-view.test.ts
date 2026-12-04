@@ -84,7 +84,7 @@ describe("loadNoteView", () => {
     );
     await put(
       `${META}/drawings.json`,
-      serializeDrawingsFile({
+      JSON.stringify({
         version: 1,
         drawings: [{ id: did, anchor, title: "T", author: "ai", file: `drawings/${did}.svg`, createdAt: "2026-01-01T00:00:00.000Z" }],
       }),
@@ -102,9 +102,42 @@ describe("loadNoteView", () => {
     expect(view.comments[1]?.status).toBe("orphaned");
     expect(view.drawings).toHaveLength(1);
     expect(view.drawings[0]?.range).toEqual({ from, to: from + quote.length });
-    expect(view.drawings[0]?.svg).not.toMatch(/script|onload|alert/);
-    expect(view.drawings[0]?.svg).toContain("<path");
+    expect(view.drawings[0]?.format).toBe("svg");
+    expect(view.drawings[0]?.content).not.toMatch(/script|onload|alert/);
+    expect(view.drawings[0]?.content).toContain("<path");
     expect(await status()).toBe("");
+  });
+
+  it("sirve lienzos html y md tal cual y rechaza un archivo cuya extensión no es su formato", async () => {
+    const quote = "El gato negro duerme";
+    const from = TEXT.indexOf(quote);
+    const anchor = createAnchor(TEXT, { from, to: from + quote.length });
+    const [h, m] = [newDrawingId(), newDrawingId()];
+    const base = { anchor, title: "T", author: "ai", createdAt: "2026-01-01T00:00:00.000Z" } as const;
+    const html = "<p id=x>hola</p><script>x()</script>";
+    await put(
+      `${META}/drawings.json`,
+      serializeDrawingsFile({
+        version: 1,
+        drawings: [
+          { ...base, id: h, format: "html", file: `drawings/${h}.html` },
+          { ...base, id: m, format: "md", file: `drawings/${m}.md` },
+        ],
+      }),
+    );
+    await put(`${META}/drawings/${h}.html`, html);
+    await put(`${META}/drawings/${m}.md`, "**negrita**");
+    const view = await loadNoteView(repo, NOTE);
+    expect(view.drawings.map((d) => [d.format, d.content])).toEqual([
+      ["html", html],
+      ["md", "**negrita**"],
+    ]);
+
+    await put(
+      `${META}/drawings.json`,
+      serializeDrawingsFile({ version: 1, drawings: [{ ...base, id: h, format: "svg", file: `drawings/${h}.html` }] }),
+    );
+    await expect(loadNoteView(repo, NOTE)).rejects.toMatchObject({ code: "invalid_meta" });
   });
 
   it("comments.json inválido lanza invalid_meta", async () => {
@@ -125,6 +158,7 @@ describe("loadNoteView", () => {
             anchor: createAnchor(TEXT, { from, to: from + quote.length }),
             title: "T",
             author: "ai",
+            format: "svg",
             file: "../../.notes-app/config.json",
             createdAt: "2026-01-01T00:00:00.000Z",
           },

@@ -1,8 +1,8 @@
 # 061 — Lienzo HTML y markdown, sin reglas de dibujo
 
-**Estado:** pendiente (después de 060 y 062: comparte `schemas.ts` con 060 y la vista previa con 062)
+**Estado:** aprobado
 **Modelo asignado:** sonnet (esquema, herramienta, prompt, almacenamiento y UI; la frontera de seguridad está fijada aquí)
-**Historial:** —
+**Historial:** sonnet, intento 1: PASS (test 762, e2e 44). El líder documentó en SPEC §11.3 el doctype, el script de altura y el riesgo residual de autonavegación del iframe. Observado: `dibujo sin archivo` en el log del e2e `maca-lee` (carrera de lectura, sin efecto visible).
 **Decisión:** Fernando, 2026-12-04: el lienzo funciona como HTML y lector de markdown, sin reglas de dibujo. Claude crea sus propios assets. A futuro: live coding y que la persona dibuje y Claude lea lo que ve.
 
 ## Objetivo

@@ -15,7 +15,6 @@ import {
 } from "../api";
 import { aplicarEvento, subrayados as calcularSubrayados, type Subrayado } from "../comentarios";
 import { aplicarEventoDibujo, clasificarDibujos } from "../dibujos";
-import type { Registro } from "../lienzo-dibujo";
 import { carpetaDe } from "../contexto";
 import { noteTitle, toNotePath } from "../tree";
 import { useNota, type Guardado } from "../useNota";
@@ -92,7 +91,6 @@ export function NotaVista({
   const [claveMenu, setClaveMenu] = useState(0);
   const [respuestas, setRespuestas] = useState<RespuestaMaca[]>([]);
   const [historialAbierto, setHistorialAbierto] = useState(false);
-  const registroDibujos = useRef<Registro>(new Map());
   const [ajustesAbierto, setAjustesAbierto] = useState(false);
   const [enVuelo, setEnVuelo] = useState<readonly string[]>([]);
   const colaComentarios = useRef<Promise<unknown>>(Promise.resolve());
@@ -110,7 +108,7 @@ export function NotaVista({
       if (evento.type === "comment.created" || evento.type === "comment.replied") {
         if (evento.type === "comment.created") comentariosDelTurno.current += 1;
         setComentarios((actuales) => aplicarEvento(actuales, evento));
-      } else if (evento.type === "drawing.start" || evento.type === "drawing.element") {
+      } else if (evento.type === "drawing.created") {
         setDibujos((actuales) => aplicarEventoDibujo(actuales, evento));
       } else if (evento.type === "note.preview") {
         setVistaEnVivo(evento.content);
@@ -360,7 +358,6 @@ export function NotaVista({
               alCambiar={alCambiar}
               subrayados={subrayadosActuales}
               dibujos={dibujos}
-              registroDibujos={registroDibujos.current}
               activo={seleccionado}
               soloLectura={soloLectura}
               reemplazo={vistaEnVivo}
@@ -380,7 +377,7 @@ export function NotaVista({
           ) : (
             <VistaPrevia texto={carga.texto} />
           )}
-          <DibujosHuerfanos dibujos={huerfanosDibujo} registro={registroDibujos.current} />
+          <DibujosHuerfanos dibujos={huerfanosDibujo} />
         </div>
       ) : null}
       {mensajeError ? (

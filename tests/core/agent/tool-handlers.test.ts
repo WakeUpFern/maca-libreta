@@ -11,8 +11,7 @@ function state(): TurnState {
     content: TEXT,
     comments: [],
     drawings: [],
-    sanitizedSvgs: new Map(),
-    layoutRejections: 0,
+    drawingFiles: new Map(),
     tally: { edits: 0, comments: 0, replies: 0, drawings: 0 },
   };
 }
@@ -27,9 +26,9 @@ function thrownBy(fn: () => unknown): unknown {
 }
 
 describe("toolHandlers", () => {
-  it("modo comentar expone exactamente read_note, comment, reply_comment y draw, en ese orden", () => {
+  it("modo comentar expone exactamente read_note, comment, reply_comment y canvas, en ese orden", () => {
     const handlers = toolHandlers("comment", state(), () => {});
-    expect(handlers.map((h) => h.name)).toEqual(["read_note", "comment", "reply_comment", "draw"]);
+    expect(handlers.map((h) => h.name)).toEqual(["read_note", "comment", "reply_comment", "canvas"]);
   });
 
   it("run con entrada inválida lanza ToolFailure invalid_input y emite tool.result ok false", () => {

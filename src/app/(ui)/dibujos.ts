@@ -1,46 +1,30 @@
 import type { TurnEvent } from "../../core/agent/events";
-import type { Range } from "../../core/schemas";
+import type { DrawingFormat, Range } from "../../core/schemas";
 
 export type DibujoVista = {
   id: string;
   title: string;
   range: Range | null;
-  /** SVG completo ya sanitizado por el servidor (nota cargada). */
-  svg: string | null;
-  /** Elementos sueltos ya sanitizados que llegan durante el turno. */
-  elementos: readonly string[];
-  /** Solo los dibujos que llegan en vivo se animan al aparecer. */
-  animar: boolean;
+  format: DrawingFormat;
+  /** Contenido del archivo según `format`; el SVG ya viene sanitizado por el servidor. */
+  content: string;
 };
 
-export type DibujoServidor = { id: string; title: string; range: Range | null; svg: string };
-
-export function dibujoDesdeServidor(dibujo: DibujoServidor): DibujoVista {
-  return { id: dibujo.id, title: dibujo.title, range: dibujo.range, svg: dibujo.svg, elementos: [], animar: false };
+export function dibujoDesdeServidor(dibujo: DibujoVista): DibujoVista {
+  return { id: dibujo.id, title: dibujo.title, range: dibujo.range, format: dibujo.format, content: dibujo.content };
 }
 
-/** Aplica al estado local los eventos de un turno que dibujan. */
+/** Aplica al estado local los eventos de un turno que crean un lienzo. */
 export function aplicarEventoDibujo(dibujos: readonly DibujoVista[], evento: TurnEvent): DibujoVista[] {
-  if (evento.type === "drawing.start") {
-    const nuevo: DibujoVista = {
-      id: evento.drawingId,
-      title: evento.title,
-      range: evento.range,
-      svg: null,
-      elementos: [],
-      animar: true,
-    };
-    return [...dibujos.filter((d) => d.id !== evento.drawingId), nuevo];
-  }
-  if (evento.type === "drawing.element") {
-    return dibujos.map((d) => {
-      if (d.id !== evento.drawingId) return d;
-      const elementos = [...d.elementos];
-      elementos[evento.index] = evento.element;
-      return { ...d, elementos };
-    });
-  }
-  return [...dibujos];
+  if (evento.type !== "drawing.created") return [...dibujos];
+  const nuevo: DibujoVista = {
+    id: evento.drawingId,
+    title: evento.title,
+    range: evento.range,
+    format: evento.format,
+    content: evento.content,
+  };
+  return [...dibujos.filter((d) => d.id !== evento.drawingId), nuevo];
 }
 
 export function clasificarDibujos(dibujos: readonly DibujoVista[]): { conLugar: DibujoVista[]; huerfanos: DibujoVista[] } {

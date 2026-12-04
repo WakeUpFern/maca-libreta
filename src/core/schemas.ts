@@ -68,11 +68,15 @@ export const CommentsFile = z.object({
 export type CommentsFile = z.infer<typeof CommentsFile>;
 
 // ---- Dibujos ----
+export const DrawingFormat = z.enum(["svg", "html", "md"]);
+export type DrawingFormat = z.infer<typeof DrawingFormat>;
+
 export const Drawing = z.object({
   id: z.string().regex(/^d_[0-9A-Z]{26}$/),
   anchor: Anchor,
   title: z.string().min(1).max(200),
   author: Author,
+  format: DrawingFormat.default("svg"),
   file: z.string(),
   createdAt: Iso,
 });
@@ -238,7 +242,7 @@ export const NoteView = z.object({
   hash: z.string(),
   settings: NoteSettings,
   comments: z.array(Comment.extend({ range: Range.nullable() })),
-  drawings: z.array(Drawing.extend({ range: Range.nullable(), svg: z.string() })),
+  drawings: z.array(Drawing.extend({ range: Range.nullable(), content: z.string() })),
 });
 export type NoteView = z.infer<typeof NoteView>;
 
@@ -304,16 +308,15 @@ export const toolSchemas = {
     body: z.string().min(1).max(4000),
   }),
 
-  draw: z.object({
-    quote: Quote.describe("Cita del párrafo bajo el que va el dibujo."),
+  canvas: z.object({
+    quote: Quote.describe("Cita del párrafo bajo el que va el lienzo."),
     title: z.string().min(1).max(200),
-    svg: z
+    format: z.enum(["html", "md"]),
+    content: z
       .string()
       .min(1)
-      .max(100_000)
-      .describe(
-        "SVG de solo trazos, viewBox='0 0 640 H' con H<=960. Elementos: path, line, polyline, circle, text. Sin rellenos.",
-      ),
+      .max(200_000)
+      .describe("Documento HTML autocontenido (con estilos y scripts propios) o markdown, según format."),
   }),
 
   replace: z.object({ old_text: Quote, new_text: z.string().max(20_000) }),

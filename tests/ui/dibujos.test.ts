@@ -28,35 +28,33 @@ describe("finDeParrafo", () => {
 });
 
 describe("eventos de dibujo", () => {
-  const inicio = {
-    type: "drawing.start",
+  const creado = {
+    type: "drawing.created",
     turnId: "t_1",
     drawingId: "d_A",
     anchor: ANCHOR,
     range: { from: 2, to: 6 },
     title: "Boceto",
+    format: "html",
+    content: "<p>hola</p>",
   } as const;
 
-  it("arma el dibujo con sus elementos en orden de índice", () => {
-    let dibujos: DibujoVista[] = [];
-    dibujos = aplicarEventoDibujo(dibujos, inicio);
-    dibujos = aplicarEventoDibujo(dibujos, { type: "drawing.element", turnId: "t_1", drawingId: "d_A", index: 0, element: "<path/>" });
-    dibujos = aplicarEventoDibujo(dibujos, { type: "drawing.element", turnId: "t_1", drawingId: "d_A", index: 1, element: "<circle/>" });
-    expect(dibujos).toHaveLength(1);
-    expect(dibujos[0]).toMatchObject({ id: "d_A", animar: true, svg: null, elementos: ["<path/>", "<circle/>"] });
+  it("arma el dibujo con su formato y su contenido", () => {
+    const dibujos = aplicarEventoDibujo([], creado);
+    expect(dibujos).toEqual([{ id: "d_A", title: "Boceto", range: { from: 2, to: 6 }, format: "html", content: "<p>hola</p>" }]);
   });
 
-  it("ignora elementos de un dibujo desconocido y reemplaza un start repetido", () => {
-    expect(aplicarEventoDibujo([], { type: "drawing.element", turnId: "t_1", drawingId: "d_Z", index: 0, element: "<path/>" })).toEqual([]);
-    const una = aplicarEventoDibujo([], inicio);
-    expect(aplicarEventoDibujo(una, inicio)).toHaveLength(1);
+  it("reemplaza un drawing.created repetido y deja pasar los demás eventos", () => {
+    const una = aplicarEventoDibujo([], creado);
+    expect(aplicarEventoDibujo(una, creado)).toHaveLength(1);
+    expect(aplicarEventoDibujo(una, { type: "text.delta", turnId: "t_1", text: "x" })).toEqual(una);
   });
 });
 
 describe("clasificarDibujos", () => {
   it("manda a huérfanos los dibujos sin rango", () => {
-    const conLugar = dibujoDesdeServidor({ id: "d_A", title: "a", range: { from: 0, to: 4 }, svg: "<svg/>" });
-    const sinLugar = dibujoDesdeServidor({ id: "d_B", title: "b", range: null, svg: "<svg/>" });
+    const conLugar = dibujoDesdeServidor({ id: "d_A", title: "a", range: { from: 0, to: 4 }, format: "svg", content: "<svg/>" });
+    const sinLugar = dibujoDesdeServidor({ id: "d_B", title: "b", range: null, format: "svg", content: "<svg/>" });
     expect(clasificarDibujos([conLugar, sinLugar])).toEqual({ conLugar: [conLugar], huerfanos: [sinLugar] });
   });
 });

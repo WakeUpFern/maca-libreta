@@ -2,9 +2,9 @@
 
 import { useEffect, useRef } from "react";
 import type { DibujoVista } from "../dibujos";
-import { Lienzo, lienzoDe, type Registro } from "../lienzo-dibujo";
+import { Lienzo, lienzoDe } from "../lienzo-dibujo";
 
-function DibujoSinLugar({ dibujo, registro }: { dibujo: DibujoVista; registro: Registro }) {
+function DibujoSinLugar({ dibujo }: { dibujo: DibujoVista }) {
   const anfitrion = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -13,13 +13,21 @@ function DibujoSinLugar({ dibujo, registro }: { dibujo: DibujoVista; registro: R
     const existente = lugar.firstElementChild;
     const lienzo = existente instanceof HTMLElement ? lienzoDe(existente) : undefined;
     if (lienzo && lienzo.id === dibujo.id) lienzo.actualizar(dibujo);
-    else lugar.replaceChildren(new Lienzo(registro, dibujo).raiz);
-  }, [dibujo, registro]);
+    else lugar.replaceChildren(new Lienzo(dibujo).raiz);
+  }, [dibujo]);
+
+  useEffect(() => {
+    const lugar = anfitrion.current;
+    return () => {
+      const existente = lugar?.firstElementChild;
+      if (existente instanceof HTMLElement) lienzoDe(existente)?.destruir();
+    };
+  }, []);
 
   return <div ref={anfitrion} />;
 }
 
-export function DibujosHuerfanos({ dibujos, registro }: { dibujos: readonly DibujoVista[]; registro: Registro }) {
+export function DibujosHuerfanos({ dibujos }: { dibujos: readonly DibujoVista[] }) {
   if (dibujos.length === 0) return null;
   return (
     <section className="dibujos-huerfanos" aria-labelledby="titulo-dibujos-huerfanos">
@@ -27,7 +35,7 @@ export function DibujosHuerfanos({ dibujos, registro }: { dibujos: readonly Dibu
         Dibujos sin lugar
       </h3>
       {dibujos.map((dibujo) => (
-        <DibujoSinLugar key={dibujo.id} dibujo={dibujo} registro={registro} />
+        <DibujoSinLugar key={dibujo.id} dibujo={dibujo} />
       ))}
     </section>
   );

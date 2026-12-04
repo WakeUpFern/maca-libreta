@@ -6,6 +6,7 @@ import { ETIQUETA_KIND, type ComentarioVista } from "../comentarios";
 import { Boton } from "./Boton";
 import { AreaCampo } from "./Campo";
 import { Etiqueta } from "./Etiqueta";
+import { MarkdownSeguro } from "./VistaPrevia";
 
 type HiloComentarioProps = {
   comentario: ComentarioVista;
@@ -79,7 +80,9 @@ export function HiloComentario({
                   <span>{mensaje.author}</span>
                   <time dateTime={mensaje.at}>{formatear(mensaje.at)}</time>
                 </p>
-                <p className="hilo-texto">{mensaje.body}</p>
+                <div className="hilo-texto">
+                  <MarkdownSeguro texto={mensaje.body} />
+                </div>
               </li>
             ))}
           </ol>

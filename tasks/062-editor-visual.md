@@ -1,8 +1,8 @@
 # 062 — Editor visual con markdown enriquecido
 
-**Estado:** pendiente (después de 059)
+**Estado:** aprobado
 **Modelo asignado:** opus (la superficie principal; decoraciones de CodeMirror y selección tocan el anclaje de comentarios)
-**Historial:** —
+**Historial:** opus, intento 1: PASS (e2e 40 passed). Pendiente para SPEC §2: dos tonos por color (letra y fondo), amarillo `#fff1a8` como `==`, «Sin color» quita, aplicar sobre parte de un tramo lo parte en tres.
 **Decisión:** Fernando, 2026-12-04: sin barra superior; al seleccionar texto se cambian sus propiedades como en Word. Formato: lo que markdown ya expresa, enriquecido con subrayado, tachado, marcatextos y colores.
 
 ## Objetivo

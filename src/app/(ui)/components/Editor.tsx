@@ -14,7 +14,6 @@ import { estiloMarkdown, extensionMarkdownLegible } from "../editor-markdown";
 import { atajosDeTeclado } from "../formato-editor";
 import type { Registro } from "../lienzo-dibujo";
 import { extensionSubrayados, fijarSubrayados } from "../subrayados";
-import { BarraFormato } from "./BarraFormato";
 
 const MAX_SELECCION = 4000;
 const externo = Annotation.define<boolean>();
@@ -45,7 +44,7 @@ type EditorProps = {
   /** Posición a la que desplazar la vista; `nonce` distingue peticiones repetidas. */
   irA: { from: number; nonce: number } | null;
   alClicSubrayado: (id: string) => void;
-  menu: (seleccion: SeleccionEditor) => ReactNode;
+  menu: (seleccion: SeleccionEditor, vista: EditorView) => ReactNode;
 };
 
 export function Editor({
@@ -79,7 +78,6 @@ export function Editor({
   registro.current = registroDibujos;
   const [seleccion, setSeleccion] = useState<SeleccionEditor | null>(null);
   const [vistaActual, setVistaActual] = useState<EditorView | null>(null);
-  const [estadoActual, setEstadoActual] = useState<EditorState | null>(null);
 
   useEffect(() => {
     if (!contenedor.current) return;
@@ -103,7 +101,6 @@ export function Editor({
             if (cambio.docChanged && !cambio.transactions.some((t) => t.annotation(externo))) {
               callbackCambio.current(cambio.state.doc.toString());
             }
-            if (cambio.selectionSet || cambio.docChanged) setEstadoActual(cambio.state);
             if (cambio.selectionSet || cambio.docChanged || cambio.geometryChanged) {
               setSeleccion(medirSeleccion(cambio.view, marco.current));
             }
@@ -119,7 +116,6 @@ export function Editor({
     });
     vista.current = nueva;
     setVistaActual(nueva);
-    setEstadoActual(nueva.state);
     antesDeVista.current = null;
     nueva.dispatch({
       effects: [
@@ -131,7 +127,6 @@ export function Editor({
       nueva.destroy();
       vista.current = null;
       setVistaActual(null);
-      setEstadoActual(null);
     };
   }, [version]);
 
@@ -170,13 +165,10 @@ export function Editor({
   }, [irA]);
 
   return (
-    <>
-      <BarraFormato vista={vistaActual} estado={estadoActual} soloLectura={soloLectura} />
-      <div ref={marco} className="editor-marco">
-        <div ref={contenedor} className="editor" data-testid="editor" />
-        {seleccion ? menu(seleccion) : null}
-      </div>
-    </>
+    <div ref={marco} className="editor-marco">
+      <div ref={contenedor} className="editor" data-testid="editor" />
+      {seleccion && vistaActual ? menu(seleccion, vistaActual) : null}
+    </div>
   );
 }
 

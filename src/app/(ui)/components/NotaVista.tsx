@@ -366,10 +366,12 @@ export function NotaVista({
               reemplazo={vistaEnVivo}
               irA={irA}
               alClicSubrayado={elegirDesdeEditor}
-              menu={(seleccion) => (
+              menu={(seleccion, vista) => (
                 <MenuSeleccion
                   key={`${claveMenu}-${seleccion.from}-${seleccion.to}`}
                   seleccion={seleccion}
+                  vista={vista}
+                  soloLectura={soloLectura}
                   ocupado={turno.estado.activo}
                   alPedir={pedir}
                 />

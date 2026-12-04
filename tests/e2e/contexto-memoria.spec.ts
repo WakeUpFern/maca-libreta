@@ -56,7 +56,7 @@ test("crear el contexto de la carpeta lo pone primero", async ({ page, request }
   const arbol = page.getByRole("navigation", { name: "Notas" });
   const filas = arbol.locator("li > button.arbol-nota");
   await expect(filas.first()).toContainText("Contexto de la carpeta");
-  await expect(editor(page)).toContainText("## Objetivo");
+  await expect(page.locator(".cm-line.cm-md-h2").first()).toHaveText("Objetivo");
   await expect(page.getByRole("button", { name: `Crear contexto de la carpeta ${CARPETA}` })).toHaveCount(0);
 
   await arbol.getByRole("button", { name: "nota", exact: true }).click();

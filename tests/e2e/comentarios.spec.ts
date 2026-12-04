@@ -234,7 +234,7 @@ test("pedirle algo a Maca sobre una selección crea un comentario en vivo", asyn
   await page.keyboard.press("Shift+End");
   const menu = page.getByRole("toolbar", { name: "Acciones sobre el texto seleccionado" });
   await expect(menu).toBeVisible();
-  await expect(menu.getByRole("button")).toHaveCount(1);
+  await expect(menu.getByRole("button", { name: "Enviar" })).toBeVisible();
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/menu-${page.viewportSize()?.width ?? 0}.png` });
 
   await menu.getByLabel("Pídele a Maca").fill("¿Hay evidencia de esto?");

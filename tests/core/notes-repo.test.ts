@@ -196,6 +196,53 @@ describe("saveNote y autosave", () => {
   });
 });
 
+describe("onUserIdle", () => {
+  type Seen = { notePath: string; diff: string };
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+  async function waitFor(check: () => boolean): Promise<void> {
+    const deadline = Date.now() + 5000;
+    while (!check() && Date.now() < deadline) await sleep(20);
+  }
+
+  it("avisa tras el silencio, escribir antes lo pospone, el diff es contra lo visto y el autosave va aparte", async () => {
+    await repo.close();
+    repo = await open({ autosaveCommitSeconds: 2, idleSeconds: 0.4 });
+    const { hash } = await repo.createNote("n.md", "uno\n");
+    const seen: Seen[] = [];
+    repo.onUserIdle((idle) => seen.push(idle));
+    const first = await repo.saveNote("n.md", "uno\ndos\n", hash);
+
+    await sleep(250);
+    const second = await repo.saveNote("n.md", "uno\ndos\ntres\n", first.hash);
+    await sleep(250);
+    expect(seen).toEqual([]);
+    await waitFor(() => seen.length > 0);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.notePath).toBe("n.md");
+    expect(seen[0]?.diff).toContain("+dos");
+    expect(seen[0]?.diff).toContain("+tres");
+    expect((await git("log", "-1", "--format=%s")).trim()).toBe("docs: crea n.md");
+
+    await repo.saveNote("n.md", "uno\ndos\ntres\ncuatro\n", second.hash);
+    await waitFor(() => seen.length > 1);
+    expect(seen[1]?.diff).toContain("+cuatro");
+    expect(seen[1]?.diff).not.toContain("+tres");
+  });
+
+  it("la baja deja de avisar", async () => {
+    await repo.close();
+    repo = await open({ idleSeconds: 0.1 });
+    const { hash } = await repo.createNote("n.md", "uno\n");
+    const seen: Seen[] = [];
+    const off = repo.onUserIdle((idle) => seen.push(idle));
+    off();
+    await repo.saveNote("n.md", "uno\ndos\n", hash);
+    await sleep(400);
+    expect(seen).toEqual([]);
+  });
+});
+
 describe("onUserCommit", () => {
   type Seen = { notePath: string; sha: string; diff: string };
 

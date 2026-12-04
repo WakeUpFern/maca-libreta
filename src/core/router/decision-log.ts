@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { log as defaultLog } from "../log";
 import type { NotesRepo, Person } from "../notes-repo";
-import { BuddyHow, type RouterDecision } from "./types";
+import { BuddyHow, BuddyModel, type RouterDecision } from "./types";
 
 export const DECISIONS_PATH = ".notes-app/router/decisiones.jsonl";
 export const IGNORE_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
@@ -14,6 +14,7 @@ export type Outcome = z.infer<typeof Outcome>;
 const LoggedDecision = z.object({
   intervene: z.boolean(),
   how: BuddyHow,
+  model: BuddyModel.optional(),
   confidence: z.number(),
   route: z.enum(["auto", "review"]),
   reason: z.string(),
@@ -81,15 +82,15 @@ function csvCell(value: string): string {
   return /[",\n\r]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
 }
 
-/** CSV `state,intervenir,como` para `laya fit`. Solo `accepted`/`replied` (1) y `dismissed` (0, callar). */
+/** CSV `state,intervenir,como,modelo` para `laya fit`. Solo `accepted`/`replied` (1) y `dismissed` (0, callar). */
 export function toDatasetCsv(records: DecisionRecord[]): string {
-  const rows = ["state,intervenir,como"];
+  const rows = ["state,intervenir,como,modelo"];
   for (const record of records) {
     if (record.outcome === "accepted" || record.outcome === "replied") {
       if (record.decision.how === "callar") continue;
-      rows.push(`${csvCell(record.state)},1,${record.decision.how}`);
+      rows.push(`${csvCell(record.state)},1,${record.decision.how},${record.decision.model ?? ""}`);
     } else if (record.outcome === "dismissed") {
-      rows.push(`${csvCell(record.state)},0,callar`);
+      rows.push(`${csvCell(record.state)},0,callar,${record.decision.model ?? ""}`);
     }
   }
   return `${rows.join("\n")}\n`;

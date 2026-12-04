@@ -14,6 +14,7 @@ import { Campo } from "./Campo";
 import { CampoModelo } from "./CampoModelo";
 import { Dialogo } from "./Dialogo";
 import { Pestanas } from "./Pestanas";
+import { TopeModelo } from "./TopeModelo";
 
 type Seccion = "modelo" | "memoria" | "avanzado";
 
@@ -94,6 +95,7 @@ export function AjustesApp({ abierto, alCerrar, alAvisar }: AjustesAppProps) {
   const [esfuerzoClaude, setEsfuerzoClaude] = useState<EsfuerzoClaude>("medium");
   const [estilo, setEstilo] = useState<ThinkingStyle>("none");
   const [memoria, setMemoria] = useState<CamposMemoria>({ enabled: true, personaInGit: true, proveedor: "", modelo: "" });
+  const [tope, setTope] = useState<AppConfig["router"]["maxModel"]>("sonnet");
   const [errores, setErrores] = useState<ErroresAjustes>({});
   const [errorGeneral, setErrorGeneral] = useState<string | null>(null);
   const [guardando, setGuardando] = useState(false);
@@ -116,6 +118,7 @@ export function AjustesApp({ abierto, alCerrar, alAvisar }: AjustesAppProps) {
         setEstilo(estiloInicial(catalogo.config, defaultModel.provider, defaultModel.model));
         setEsfuerzoClaude(proveedorClaudeCode(catalogo.config, defaultModel.provider)?.effort ?? "medium");
         setMemoria(camposMemoriaDe(catalogo.config));
+        setTope(catalogo.config.router.maxModel);
         setCarga({ fase: "lista", catalogo });
       })
       .catch((fallo: unknown) => {
@@ -213,6 +216,7 @@ export function AjustesApp({ abierto, alCerrar, alAvisar }: AjustesAppProps) {
         ...actual,
         defaultModel,
         memory: memoriaGuardable.memory,
+        router: { ...actual.router, maxModel: tope },
         providers: actual.providers.map((candidato) =>
           candidato.id !== proveedor || candidato.kind === "ollama"
             ? candidato
@@ -285,6 +289,7 @@ export function AjustesApp({ abierto, alCerrar, alAvisar }: AjustesAppProps) {
                     alCambiarModelo={cambiarModelo}
                     etiquetaProveedor="Proveedor"
                   />
+                  <TopeModelo valor={tope} alCambiar={setTope} />
                   {esOpenAI ? (
                     <div className="campo">
                       <label htmlFor={`${grupoId}-estilo`} className="campo-etiqueta">

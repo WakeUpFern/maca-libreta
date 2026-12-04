@@ -2,20 +2,23 @@ import type { BuddyDecisionEvent, BuddyEvent } from "../core/agent/events";
 import { memoryPathOf, PERSONA_PATH } from "../core/context-files";
 import { log as defaultLog } from "../core/log";
 import type { NotesRepo } from "../core/notes-repo";
-import { type BuddyHow, buildState, type DecisionLog, type DecisionRouter, type RouterDecision, routerFromConfig } from "../core/router";
-import type { Range, TurnRequest } from "../core/schemas";
-import type { AppContext } from "./context";
+import { type BuddyHow, type BuddyModel, buildState, type DecisionLog, type DecisionRouter, type RouterDecision, routerFromConfig } from "../core/router";
+import type { ModelRef, Range, TurnRequest } from "../core/schemas";
+import { type AppContext, claudeEngineFor } from "./context";
 import { decisionLogOf } from "./decisions";
 import { frame } from "./sse";
 import { runProactiveThink } from "./turns";
 
-export type BuddyTrigger = { notePath: string; sha: string; diff: string };
+export type BuddyTrigger = { notePath: string; diff: string };
 export type CreatedComment = { id: string; passage: string };
 export type ThinkRequest = Extract<TurnRequest, { action: "think" }>;
 
 export const MIN_CHANGED_CHARS = 40;
 export const COOLDOWN_MINUTES = 10;
 const SELECTION_MAX = 4000;
+const DEFAULT_PROVIDER = "claude";
+const MODEL_IDS: Record<BuddyModel, string> = { haiku: "claude-haiku-5-5", sonnet: "claude-sonnet-5-5", opus: "claude-opus-5-5" };
+const RANK: Record<BuddyModel, number> = { haiku: 0, sonnet: 1, opus: 2 };
 const KEEPALIVE_MS = 25_000;
 
 type Decision = Omit<BuddyDecisionEvent, "type" | "notePath">;
@@ -27,6 +30,7 @@ type Verdict = {
   /** Solo con router: lo que se publica como `buddy.decision`. */
   decision?: Decision;
   hint?: Exclude<BuddyHow, "callar">;
+  model?: BuddyModel;
   routed?: Routed;
 };
 type Routed = { state: string; answer: RouterDecision };
@@ -118,18 +122,23 @@ function largestChange(diff: string, content: string): { text: string; range: Ra
 }
 
 /**
- * Escucha los commits de autosave del repo y decide, regla por regla (§9.4), si Maca corre un turno `think`.
+ * Escucha cuando la persona deja de escribir (`onUserIdle`) y decide, regla por regla (§9.4), si Maca corre un turno `think`.
  * Nada de esto bloquea el autosave: cada aviso se procesa en segundo plano y sus fallos solo van al log.
  */
 export function startBuddy(deps: {
   repo: NotesRepo;
   router: () => DecisionRouter | null;
-  runThink: (req: ThinkRequest) => Promise<CreatedComment[] | void>;
+  /** `model` va aparte del request: el que eligió el portero, ya con el tope aplicado. */
+  runThink: (req: ThinkRequest, model?: ModelRef) => Promise<CreatedComment[] | void>;
+  /** Tope de modelo que Maca puede usar sola. Por defecto, sonnet. */
+  maxModel?: () => BuddyModel;
+  /** Id del proveedor `claude-code` de la config. Por defecto, `claude`. */
+  claudeProvider?: () => string | undefined;
   decisions?: DecisionLog;
   publish?: Publish;
   now?: () => number;
   log?: typeof defaultLog;
-}): { onUserCommit(trigger: BuddyTrigger): void; stop(): void } {
+}): { onUserIdle(trigger: BuddyTrigger): void; stop(): void } {
   const { repo } = deps;
   const now = deps.now ?? Date.now;
   const log = deps.log ?? defaultLog;
@@ -157,17 +166,33 @@ export function startBuddy(deps: {
     const changed = changedChars(trigger.diff);
     if (changed < MIN_CHANGED_CHARS) return silence(`cambio pequeño (${changed} caracteres)`, withRouter);
     if (coolingDown(trigger.notePath)) return silence(`enfriamiento de ${COOLDOWN_MINUTES} min`, withRouter);
+    publish(trigger.notePath, { type: "buddy.reading", notePath: trigger.notePath });
     if (router === null) return { intervene: true, reason: "sin router" };
     try {
       const [persona, memoria] = await Promise.all([readOrEmpty(PERSONA_PATH), readOrEmpty(memoryPathOf(trigger.notePath))]);
-      const input = { diff: trigger.diff, persona, memoria, notePath: trigger.notePath };
-      const answer = await router.decide(input, abort.signal);
+      const maxModel = deps.maxModel?.() ?? "sonnet";
+      const input = { diff: trigger.diff, persona, memoria, notePath: trigger.notePath, maxModel };
+      const raw = await router.decide(input, abort.signal);
+      const capped = raw.model !== undefined && RANK[raw.model] > RANK[maxModel];
+      const model = capped ? maxModel : raw.model;
+      const answer: RouterDecision = {
+        ...raw,
+        ...(model ? { model } : {}),
+        ...(capped ? { reason: `${raw.reason} (tope: ${maxModel})` } : {}),
+      };
       const intervene = answer.intervene && answer.how !== "callar";
       return {
         intervene,
         reason: answer.reason,
         ...(answer.how !== "callar" ? { hint: answer.how } : {}),
-        decision: { intervene: answer.intervene, how: answer.how, confidence: answer.confidence, reason: answer.reason },
+        ...(model ? { model } : {}),
+        decision: {
+          intervene: answer.intervene,
+          how: answer.how,
+          ...(model ? { model } : {}),
+          confidence: answer.confidence,
+          reason: answer.reason,
+        },
         routed: { state: buildState(input), answer },
       };
     } catch (error) {
@@ -200,33 +225,41 @@ export function startBuddy(deps: {
     }
     if (verdict.decision) publish(trigger.notePath, { type: "buddy.decision", notePath: trigger.notePath, ...verdict.decision });
     if (!verdict.intervene) {
-      log.info("buddy calla", { notePath: trigger.notePath, sha: trigger.sha, reason: verdict.reason });
+      log.info("buddy calla", { notePath: trigger.notePath, reason: verdict.reason });
       await remember(trigger, verdict.routed, []);
       return;
     }
     lastIntervention.set(trigger.notePath, now());
-    log.info("buddy interviene", { notePath: trigger.notePath, sha: trigger.sha, reason: verdict.reason });
+    log.info("buddy interviene", { notePath: trigger.notePath, reason: verdict.reason });
     const { content } = await repo.readNote(trigger.notePath);
     const selection = largestChange(trigger.diff, content);
     let created: CreatedComment[] = [];
     try {
-      created = (await deps.runThink({ action: "think", path: trigger.notePath, ...(verdict.hint ? { hint: verdict.hint } : {}), ...(selection ? { selection } : {}) })) ?? [];
+      const request: ThinkRequest = {
+        action: "think",
+        path: trigger.notePath,
+        ...(verdict.hint ? { hint: verdict.hint } : {}),
+        ...(selection ? { selection } : {}),
+      };
+      const provider = deps.claudeProvider?.() ?? DEFAULT_PROVIDER;
+      const ref: ModelRef | undefined = verdict.model ? { provider, model: MODEL_IDS[verdict.model] } : undefined;
+      created = (await (ref ? deps.runThink(request, ref) : deps.runThink(request))) ?? [];
     } finally {
       await remember(trigger, verdict.routed, created);
     }
   }
 
-  const unsubscribe = repo.onUserCommit((trigger) => onUserCommit(trigger));
+  const unsubscribe = repo.onUserIdle((trigger) => onUserIdle(trigger));
 
-  function onUserCommit(trigger: BuddyTrigger): void {
+  function onUserIdle(trigger: BuddyTrigger): void {
     if (abort.signal.aborted) return;
     handle(trigger).catch((error: unknown) => {
-      log.error("buddy falló", { notePath: trigger.notePath, sha: trigger.sha, message: errorMessage(error) });
+      log.error("buddy falló", { notePath: trigger.notePath, message: errorMessage(error) });
     });
   }
 
   return {
-    onUserCommit,
+    onUserIdle,
     stop() {
       unsubscribe();
       abort.abort();
@@ -275,7 +308,8 @@ export function buddyHub(): BuddyHub {
 }
 
 /** El router de la config vigente en cada aviso; apagado o sin URL, `null`. */
-const configRouter = (context: AppContext) => (): DecisionRouter | null => routerFromConfig(context.config, process.env);
+const configRouter = (context: AppContext) => (): DecisionRouter | null =>
+  routerFromConfig(context.config, process.env, context.makeEngine ? undefined : (provider, model) => claudeEngineFor(provider, model));
 
 /** Arranca el buddy de este contexto una sola vez. Lo llaman las rutas que preceden a un autosave o lo escuchan. */
 export function ensureBuddy(context: AppContext): void {
@@ -289,12 +323,14 @@ export function ensureBuddy(context: AppContext): void {
       router: configRouter(context),
       publish: hub.publish,
       decisions: decisionLogOf(context),
-      runThink: async (req) => {
+      maxModel: () => context.config.router.maxModel,
+      claudeProvider: () => context.config.providers.find((provider) => provider.kind === "claude-code")?.id,
+      runThink: async (req, model) => {
         const created: CreatedComment[] = [];
         await runProactiveThink(context, req, (event) => {
           if (event.type === "comment.created") created.push({ id: event.comment.id, passage: event.comment.anchor.exact });
           hub.publish(req.path, event);
-        });
+        }, model);
         return created;
       },
     }),

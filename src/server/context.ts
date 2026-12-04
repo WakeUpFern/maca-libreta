@@ -147,6 +147,9 @@ export async function chooseEngine(
   return { ref, engine: aiSdkEngine({ model, provider, generation: generation[modelKey(ref)], waits }) };
 }
 
+/** Motor compartido de Claude Code para ese modelo (el portero lo pide con Haiku). */
+export const claudeEngineFor = (provider: Extract<ProviderConfig, { kind: "claude-code" }>, model: string): Engine => sharedClaudeEngine(provider, model);
+
 function sharedClaudeEngine(provider: Extract<ProviderConfig, { kind: "claude-code" }>, model: string): Engine {
   const engines = claudeEngines();
   const key = `${provider.id}\0${model}`;

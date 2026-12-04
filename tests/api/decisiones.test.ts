@@ -82,6 +82,6 @@ describe("resultado de las decisiones del router desde la API", () => {
     await resolve(request("POST", `/api/comment/resolve?${q}&id=${commentId}`));
     const response = await dataset(request("GET", "/api/router/dataset"));
     expect(response.headers.get("content-type")).toContain("text/csv");
-    expect(await response.text()).toBe("state,intervenir,como\nestado visto por el router,0,callar\n");
+    expect(await response.text()).toBe("state,intervenir,como,modelo\nestado visto por el router,0,callar,\n");
   });
 });

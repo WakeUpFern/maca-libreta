@@ -28,7 +28,7 @@ describe("routerStatus", () => {
   });
 
   it("el tipo por defecto sigue a la config y «off» cuenta como Laya", () => {
-    expect(currentRouterKind({ router: { kind: "jev", threshold: 0.6 } })).toBe("jev");
-    expect(currentRouterKind({ router: { kind: "off", threshold: 0.6 } })).toBe("laya");
+    expect(currentRouterKind({ router: { kind: "jev", maxModel: "sonnet", threshold: 0.6 } })).toBe("jev");
+    expect(currentRouterKind({ router: { kind: "off", maxModel: "sonnet", threshold: 0.6 } })).toBe("laya");
   });
 });

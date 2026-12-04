@@ -8,9 +8,9 @@ import { GET as getBuddyEvents } from "../../src/app/api/buddy/events/route";
 import { type BuddyEvent, BuddyEventSchema } from "../../src/core/agent/events";
 import { log as defaultLog } from "../../src/core/log";
 import { makeReanchorHook } from "../../src/core/note-view";
-import { type NotesRepo, openNotesRepo, type UserCommit } from "../../src/core/notes-repo";
-import { buildState, createDecisionLog, type DecisionLog, type DecisionRouter, type RouterDecision, type RouterInput } from "../../src/core/router";
-import { AppConfig } from "../../src/core/schemas";
+import { type NotesRepo, openNotesRepo, type UserCommit, type UserIdle } from "../../src/core/notes-repo";
+import { type BuddyModel, buildState, createDecisionLog, type DecisionLog, type DecisionRouter, type RouterDecision, type RouterInput } from "../../src/core/router";
+import { AppConfig, type ModelRef } from "../../src/core/schemas";
 import { buddyEventsResponse, buddyHub, type BuddyTrigger, type CreatedComment, startBuddy, type ThinkRequest } from "../../src/server/buddy";
 import { type AppContext, setContext } from "../../src/server/context";
 import { runProactiveThink } from "../../src/server/turns";
@@ -58,21 +58,30 @@ function setup(opts: {
   router: DecisionRouter | null;
   decisions?: DecisionLog;
   created?: CreatedComment[];
+  maxModel?: BuddyModel;
 }) {
+  const events: BuddyEvent[] = [];
   const decisions: BuddyEvent[] = [];
   const thinks: ThinkRequest[] = [];
+  const thinkModels: (ModelRef | undefined)[] = [];
   const silences: string[] = [];
   const log = { ...defaultLog, info: (message: string) => void (message === "buddy calla" && silences.push(message)) } as typeof defaultLog;
   let clock = 1_000_000;
   const buddy = startBuddy({
     repo,
     router: () => opts.router,
-    runThink: async (req) => {
+    runThink: async (req, model) => {
+      events.push({ type: "turn.start" } as never);
       thinks.push(req);
+      thinkModels.push(model);
       return opts.created;
     },
+    maxModel: opts.maxModel ? () => opts.maxModel as BuddyModel : undefined,
     decisions: opts.decisions,
-    publish: (_path, event) => decisions.push(event),
+    publish: (_path, event) => {
+      events.push(event);
+      if (event.type !== "buddy.reading") decisions.push(event);
+    },
     now: () => clock,
     log,
   });
@@ -80,7 +89,9 @@ function setup(opts: {
   return {
     buddy,
     decisions,
+    events,
     thinks,
+    thinkModels,
     silences,
     advance(minutes: number) {
       clock += minutes * 60_000;
@@ -88,7 +99,7 @@ function setup(opts: {
   };
 }
 
-const trigger = (over: Partial<BuddyTrigger> = {}): BuddyTrigger => ({ notePath: NOTE, sha: "abc1234", diff: DIFF, ...over });
+const trigger = (over: Partial<BuddyTrigger> = {}): BuddyTrigger => ({ notePath: NOTE, diff: DIFF, ...over });
 
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "maca-buddy-"));
@@ -103,11 +114,57 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
+const OPUS: RouterDecision = { ...YES, model: "opus", reason: "falso: difícil" };
+
+describe("startBuddy: portero con modelo y lectura", () => {
+  it("con maxModel opus y model opus, runThink recibe claude/claude-opus-5-5", async () => {
+    const { router } = fakeRouter(async () => OPUS);
+    const t = setup({ router, maxModel: "opus" });
+    t.buddy.onUserIdle(trigger());
+    await vi.waitFor(() => expect(t.thinks).toHaveLength(1));
+    expect(t.thinkModels[0]).toEqual({ provider: "claude", model: "claude-opus-5-5" });
+    expect(t.decisions[0]).toMatchObject({ model: "opus", reason: "falso: difícil" });
+  });
+
+  it("con el tope por defecto (sonnet) y model opus, usa sonnet y registra el tope", async () => {
+    const decisions = createDecisionLog({ repo, author: USER });
+    const { router } = fakeRouter(async () => OPUS);
+    const t = setup({ router, decisions });
+    t.buddy.onUserIdle(trigger());
+    await vi.waitFor(() => expect(t.thinks).toHaveLength(1));
+    expect(t.thinkModels[0]).toEqual({ provider: "claude", model: "claude-sonnet-5-5" });
+    expect(t.decisions[0]).toMatchObject({ model: "sonnet", reason: "falso: difícil (tope: sonnet)" });
+    await vi.waitFor(async () => expect(await decisions.list()).toHaveLength(1));
+    expect((await decisions.list())[0]?.decision).toMatchObject({ model: "sonnet", reason: expect.stringContaining("tope: sonnet") });
+  });
+
+  it("sin model en la decisión, runThink va sin ModelRef", async () => {
+    const { router } = fakeRouter(async () => YES);
+    const t = setup({ router });
+    t.buddy.onUserIdle(trigger());
+    await vi.waitFor(() => expect(t.thinks).toHaveLength(1));
+    expect(t.thinkModels[0]).toBeUndefined();
+  });
+
+  it("buddy.reading sale antes del turno y no sale si calla por las reglas de silencio", async () => {
+    const { router } = fakeRouter(async () => YES);
+    const t = setup({ router });
+    const small = ["@@ -1,1 +1,1 @@", "-hola mundo", "+hola mundo!!", ""].join("\n");
+    t.buddy.onUserIdle(trigger({ diff: small }));
+    await vi.waitFor(() => expect(t.decisions).toHaveLength(1));
+    expect(t.events.map((event) => event.type)).toEqual(["buddy.decision"]);
+
+    t.buddy.onUserIdle(trigger());
+    await vi.waitFor(() => expect(t.thinks).toHaveLength(1));
+    expect(t.events.map((event) => event.type)).toEqual(["buddy.decision", "buddy.reading", "buddy.decision", "turn.start"]);
+  });
+});
+
 describe("startBuddy: reglas en orden", () => {
   it("sin router, un cambio de 40 caracteres o más corre think sin hint y no registra decisión", async () => {
     const decisions = createDecisionLog({ repo, author: USER });
     const t = setup({ router: null, decisions });
-    t.buddy.onUserCommit(trigger());
+    t.buddy.onUserIdle(trigger());
     await vi.waitFor(() => expect(t.thinks).toHaveLength(1));
     const from = TEXT.indexOf(LINE);
     expect(t.thinks[0]).toEqual({ action: "think", path: NOTE, selection: { text: LINE, range: { from, to: from + LINE.length } } });
@@ -118,18 +175,18 @@ describe("startBuddy: reglas en orden", () => {
   it("sin router, un cambio menor no corre think y un segundo cambio en la nota antes de 10 minutos tampoco", async () => {
     const t = setup({ router: null });
     const small = ["@@ -1,1 +1,1 @@", "-hola mundo", "+hola mundo!!", ""].join("\n");
-    t.buddy.onUserCommit(trigger({ diff: small }));
+    t.buddy.onUserIdle(trigger({ diff: small }));
     await vi.waitFor(() => expect(t.silences).toHaveLength(1));
     expect(t.thinks).toEqual([]);
 
-    t.buddy.onUserCommit(trigger());
+    t.buddy.onUserIdle(trigger());
     await vi.waitFor(() => expect(t.thinks).toHaveLength(1));
     t.advance(9);
-    t.buddy.onUserCommit(trigger());
+    t.buddy.onUserIdle(trigger());
     await vi.waitFor(() => expect(t.silences).toHaveLength(2));
     expect(t.thinks).toHaveLength(1);
     t.advance(2);
-    t.buddy.onUserCommit(trigger());
+    t.buddy.onUserIdle(trigger());
     await vi.waitFor(() => expect(t.thinks).toHaveLength(2));
     expect(t.decisions).toEqual([]);
   });
@@ -147,10 +204,10 @@ describe("startBuddy: reglas en orden", () => {
       publish: () => undefined,
     });
     stopBuddy = buddy.stop;
-    buddy.onUserCommit(trigger());
+    buddy.onUserIdle(trigger());
     await vi.waitFor(() => expect(thinks).toHaveLength(1));
     current = router;
-    buddy.onUserCommit(trigger({ notePath: "otra.md", diff: DIFF.replaceAll(NOTE, "otra.md") }));
+    buddy.onUserIdle(trigger({ notePath: "otra.md", diff: DIFF.replaceAll(NOTE, "otra.md") }));
     await vi.waitFor(() => expect(calls).toHaveLength(1));
     expect(thinks).toHaveLength(1);
     t.buddy.stop();
@@ -161,7 +218,7 @@ describe("startBuddy: reglas en orden", () => {
     const t = setup({ router });
     let release!: () => void;
     const held = repo.withLock(() => new Promise<void>((r) => (release = r)));
-    t.buddy.onUserCommit(trigger());
+    t.buddy.onUserIdle(trigger());
     await vi.waitFor(() => expect(t.decisions).toHaveLength(1));
     release();
     await held;
@@ -174,7 +231,7 @@ describe("startBuddy: reglas en orden", () => {
     const { router, calls } = fakeRouter(async () => YES);
     const t = setup({ router });
     const small = ["@@ -1,1 +1,1 @@", "-hola mundo", "+hola mundo!!", ""].join("\n");
-    t.buddy.onUserCommit(trigger({ diff: small }));
+    t.buddy.onUserIdle(trigger({ diff: small }));
     await vi.waitFor(() => expect(t.decisions).toHaveLength(1));
     expect(t.decisions[0]).toMatchObject({ intervene: false, reason: "cambio pequeño (22 caracteres)" });
     expect(calls).toEqual([]);
@@ -183,7 +240,7 @@ describe("startBuddy: reglas en orden", () => {
   it("con el router en no, publica su razón y no corre think", async () => {
     const { router, calls } = fakeRouter(async () => NO);
     const t = setup({ router });
-    t.buddy.onUserCommit(trigger());
+    t.buddy.onUserIdle(trigger());
     await vi.waitFor(() => expect(t.decisions).toHaveLength(1));
     expect(t.decisions[0]).toMatchObject({ intervene: false, how: "callar", confidence: 0.2, reason: "falso: callar" });
     expect(calls).toHaveLength(1);
@@ -201,7 +258,7 @@ describe("startBuddy: reglas en orden", () => {
     );
     const { router, calls } = fakeRouter(async () => YES);
     const t = setup({ router });
-    t.buddy.onUserCommit(trigger());
+    t.buddy.onUserIdle(trigger());
     await vi.waitFor(() => expect(t.thinks).toHaveLength(1));
     const from = TEXT.indexOf(LINE);
     expect(t.thinks[0]).toEqual({
@@ -210,7 +267,7 @@ describe("startBuddy: reglas en orden", () => {
       hint: "cuestionar",
       selection: { text: LINE, range: { from, to: from + LINE.length } },
     });
-    expect(calls[0]).toEqual({ diff: DIFF, persona: "Estudio biología.", memoria: "- Le cuesta la química.", notePath: NOTE });
+    expect(calls[0]).toEqual({ diff: DIFF, persona: "Estudio biología.", memoria: "- Le cuesta la química.", notePath: NOTE, maxModel: "sonnet" });
     expect(t.decisions[0]).toEqual({
       type: "buddy.decision",
       notePath: NOTE,
@@ -225,7 +282,7 @@ describe("startBuddy: reglas en orden", () => {
     const { router } = fakeRouter(async () => YES);
     const t = setup({ router });
     const gone = DIFF.replace(LINE, "Una frase que la persona ya borró de la nota hace un momento.");
-    t.buddy.onUserCommit(trigger({ diff: gone }));
+    t.buddy.onUserIdle(trigger({ diff: gone }));
     await vi.waitFor(() => expect(t.thinks).toHaveLength(1));
     expect(t.thinks[0]).toEqual({ action: "think", path: NOTE, hint: "cuestionar" });
   });
@@ -234,21 +291,21 @@ describe("startBuddy: reglas en orden", () => {
     await repo.createNote("otra.md", TEXT);
     const { router, calls } = fakeRouter(async () => YES);
     const t = setup({ router });
-    t.buddy.onUserCommit(trigger());
+    t.buddy.onUserIdle(trigger());
     await vi.waitFor(() => expect(t.thinks).toHaveLength(1));
 
     t.advance(9);
-    t.buddy.onUserCommit(trigger());
+    t.buddy.onUserIdle(trigger());
     await vi.waitFor(() => expect(t.decisions).toHaveLength(2));
     expect(t.decisions[1]).toMatchObject({ intervene: false, reason: "enfriamiento de 10 min" });
     expect(calls).toHaveLength(1);
 
-    t.buddy.onUserCommit(trigger({ notePath: "otra.md", diff: DIFF.replaceAll(NOTE, "otra.md") }));
+    t.buddy.onUserIdle(trigger({ notePath: "otra.md", diff: DIFF.replaceAll(NOTE, "otra.md") }));
     await vi.waitFor(() => expect(t.thinks).toHaveLength(2));
     expect(t.thinks[1]?.path).toBe("otra.md");
 
     t.advance(2);
-    t.buddy.onUserCommit(trigger());
+    t.buddy.onUserIdle(trigger());
     await vi.waitFor(() => expect(t.thinks).toHaveLength(3));
     expect(t.thinks[2]?.path).toBe(NOTE);
   });
@@ -261,8 +318,8 @@ describe("startBuddy: reglas en orden", () => {
       return YES;
     });
     const t = setup({ router });
-    t.buddy.onUserCommit(trigger());
-    t.buddy.onUserCommit(trigger());
+    t.buddy.onUserIdle(trigger());
+    t.buddy.onUserIdle(trigger());
     answer();
     await vi.waitFor(() => expect(t.decisions).toHaveLength(2));
     expect(t.thinks).toHaveLength(1);
@@ -271,7 +328,7 @@ describe("startBuddy: reglas en orden", () => {
 
   it("un router que lanza calla con su error y no tumba el autosave real", async () => {
     await repo.close();
-    repo = await openNotesRepo({ dir, user: USER, autosaveCommitSeconds: 0.05 });
+    repo = await openNotesRepo({ dir, user: USER, autosaveCommitSeconds: 0.05, idleSeconds: 0.05 });
     const { router } = fakeRouter(async () => {
       throw new Error("se cayó");
     });
@@ -287,12 +344,12 @@ describe("startBuddy: reglas en orden", () => {
 
   it("stop() deja de escuchar el repo", async () => {
     await repo.close();
-    repo = await openNotesRepo({ dir, user: USER, autosaveCommitSeconds: 0.05 });
+    repo = await openNotesRepo({ dir, user: USER, autosaveCommitSeconds: 0.05, idleSeconds: 0.05 });
     const { router, calls } = fakeRouter(async () => YES);
     const t = setup({ router });
     t.buddy.stop();
-    const seen: UserCommit[] = [];
-    repo.onUserCommit((commit) => seen.push(commit));
+    const seen: UserIdle[] = [];
+    repo.onUserIdle((commit) => seen.push(commit));
     const { hash } = await repo.readNote(NOTE);
     await repo.saveNote(NOTE, `${TEXT}Otra línea con bastante texto para pasar el mínimo de cambio.\n`, hash);
     await vi.waitFor(() => expect(seen).toHaveLength(1), { timeout: 5000 });
@@ -306,7 +363,7 @@ describe("registro de decisiones del router", () => {
     const decisions = createDecisionLog({ repo, author: USER });
     const { router, calls } = fakeRouter(async () => YES);
     const t = setup({ router, decisions, created: [{ id: "c_1", passage: LINE }] });
-    t.buddy.onUserCommit(trigger());
+    t.buddy.onUserIdle(trigger());
     await vi.waitFor(async () => expect(await decisions.list()).toHaveLength(1));
     const [record] = await decisions.list();
     expect(record).toMatchObject({
@@ -323,7 +380,7 @@ describe("registro de decisiones del router", () => {
     const decisions = createDecisionLog({ repo, author: USER });
     const { router } = fakeRouter(async () => NO);
     const t = setup({ router, decisions });
-    t.buddy.onUserCommit(trigger());
+    t.buddy.onUserIdle(trigger());
     await vi.waitFor(async () => expect(await decisions.list()).toHaveLength(1));
     expect((await decisions.list())[0]).toMatchObject({ outcome: "silent", commentIds: [] });
   });
@@ -332,7 +389,7 @@ describe("registro de decisiones del router", () => {
     const decisions = createDecisionLog({ repo, author: USER });
     const { router } = fakeRouter(async () => YES);
     const t = setup({ router, decisions, created: [] });
-    t.buddy.onUserCommit(trigger());
+    t.buddy.onUserIdle(trigger());
     await vi.waitFor(async () => expect(await decisions.list()).toHaveLength(1));
     expect((await decisions.list())[0]?.outcome).toBe("silent");
   });
@@ -342,7 +399,7 @@ describe("registro de decisiones del router", () => {
     const { router } = fakeRouter(async () => YES);
     const t = setup({ router, decisions });
     const small = ["@@ -1,1 +1,1 @@", "-hola mundo", "+hola mundo!!", ""].join("\n");
-    t.buddy.onUserCommit(trigger({ diff: small }));
+    t.buddy.onUserIdle(trigger({ diff: small }));
     await vi.waitFor(() => expect(t.decisions).toHaveLength(1));
     expect(await decisions.list()).toEqual([]);
   });
@@ -368,13 +425,14 @@ async function readUntilTurnEnd(response: Response, abort: AbortController): Pro
   return events;
 }
 
-describe("integración: autosave → router → think", () => {
+describe("integración: nota quieta → router → think", () => {
   it("el autosave real dispara un turno think cuyo comentario queda en un commit de IA posterior al del autosave", async () => {
     await repo.close();
     repo = await openNotesRepo({
       dir,
       user: USER,
       autosaveCommitSeconds: 0.05,
+      idleSeconds: 0.05,
       beforeUserCommit: (changed) => makeReanchorHook(repo)(changed),
     });
     const config = AppConfig.parse({ ...CONFIG, memory: { enabled: false } });
@@ -404,8 +462,9 @@ describe("integración: autosave → router → think", () => {
     const events = await reading;
 
     expect(calls).toHaveLength(1);
-    expect(events[0]).toMatchObject({ type: "buddy.decision", intervene: true, how: "cuestionar" });
-    expect(events[1]).toMatchObject({ type: "turn.start", action: "think" });
+    expect(events[0]).toMatchObject({ type: "buddy.reading", notePath: NOTE });
+    expect(events[1]).toMatchObject({ type: "buddy.decision", intervene: true, how: "cuestionar" });
+    expect(events[2]).toMatchObject({ type: "turn.start", action: "think" });
     expect(events.map((event) => event.type)).toContain("comment.created");
     expect(events.at(-1)).toMatchObject({ type: "turn.end", status: "ok" });
 

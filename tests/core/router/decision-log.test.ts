@@ -168,17 +168,17 @@ describe("exportación CSV para laya fit", () => {
       base({ state: "b", outcome: "replied", decision: { ...YES, how: "sugerir" } }),
       base({ state: "c", outcome: "dismissed" }),
     ]);
-    expect(csv).toBe("state,intervenir,como\na,1,explicar\nb,1,sugerir\nc,0,callar\n");
+    expect(csv).toBe("state,intervenir,como,modelo\na,1,explicar,\nb,1,sugerir,\nc,0,callar,\n");
   });
 
   it("excluye ignored, pending y silent", () => {
     const csv = toDatasetCsv(["ignored", "pending", "silent"].map((outcome) => base({ outcome: outcome as DecisionRecord["outcome"] })));
-    expect(csv).toBe("state,intervenir,como\n");
+    expect(csv).toBe("state,intervenir,como,modelo\n");
   });
 
   it("cita estados con saltos de línea, comas y comillas (RFC 4180)", () => {
     expect(toDatasetCsv([base({ state: STATE })])).toBe(
-      'state,intervenir,como\n"Nota: bio/fotosintesis.md\n\nCambio:\n+Una línea, con ""comillas"" y coma",1,cuestionar\n',
+      'state,intervenir,como,modelo\n"Nota: bio/fotosintesis.md\n\nCambio:\n+Una línea, con ""comillas"" y coma",1,cuestionar,\n',
     );
   });
 
@@ -188,7 +188,7 @@ describe("exportación CSV para laya fit", () => {
     await log.mark(NOTE, "c_2", "accepted");
     clock += IGNORE_AFTER_MS;
     const csv = await log.dataset();
-    expect(csv.split("\n").filter((line) => line.endsWith(",1,explicar"))).toHaveLength(1);
+    expect(csv.split("\n").filter((line) => line.endsWith(",1,explicar,"))).toHaveLength(1);
     expect(csv).not.toContain(",1,cuestionar");
   });
 });

@@ -1,7 +1,10 @@
+import { execFile } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
-import { lstat, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
+import { promisify } from "node:util";
 import { simpleGit, type SimpleGit } from "simple-git";
 import type { AppConfig, CommitInfo } from "./schemas";
 import { memoryPathOf, PERSONA_PATH } from "./context-files";
@@ -38,6 +41,9 @@ export type FileChange = { path: string; content: string | null };
 /** Un commit de autosave visto desde una nota: `diff` es el patch del `.md` solo, sin `.meta/`. */
 export type UserCommit = { notePath: string; sha: string; diff: string };
 
+/** Una nota guardada y luego quieta: `diff` es contra el texto que el oyente vio la última vez (la primera vez, contra el último commit). */
+export type UserIdle = { notePath: string; diff: string };
+
 export interface NotesRepo {
   readonly dir: string;
   listNotes(): Promise<{ path: string; updatedAt: string }[]>;
@@ -58,6 +64,8 @@ export interface NotesRepo {
   flushUserChanges(): Promise<{ sha: string | null }>;
   /** Avisa tras cada commit del temporizador de autosave (§9.4), una vez por nota que sigue en disco. Devuelve la baja. */
   onUserCommit(listener: (commit: UserCommit) => void): () => void;
+  /** Avisa `idleSeconds` después del último `saveNote` de cada nota (6 s por defecto). Devuelve la baja. */
+  onUserIdle(listener: (idle: UserIdle) => void): () => void;
   /** true mientras alguien tiene el mutex de turno (`withLock`). */
   turnInProgress(): boolean;
   history(path: string, limit?: number): Promise<CommitInfo[]>;
@@ -80,11 +88,34 @@ const PLAIN = ["-c", "core.quotepath=off"];
 const FIELD = "\x1f";
 const RECORD = "\x1e";
 const AUTOSAVE_MESSAGE = "docs: autosave";
+const DEFAULT_IDLE_SECONDS = 6;
+const execFileAsync = promisify(execFile);
+
+/** Patch unificado de `before` a `after` sin tocar el repo. Vacío si son iguales. */
+async function textDiff(before: string, after: string): Promise<string> {
+  if (before === after) return "";
+  const tmp = await mkdtemp(join(tmpdir(), "maca-diff-"));
+  try {
+    await writeFile(join(tmp, "antes.md"), before, "utf8");
+    await writeFile(join(tmp, "despues.md"), after, "utf8");
+    try {
+      return (await execFileAsync("git", ["diff", "--no-index", "--no-color", "--", "antes.md", "despues.md"], { cwd: tmp, maxBuffer: 64 * 1024 * 1024 })).stdout;
+    } catch (error) {
+      const failed = error as { code?: unknown; stdout?: unknown };
+      if (failed.code === 1 && typeof failed.stdout === "string") return failed.stdout;
+      throw error;
+    }
+  } finally {
+    await rm(tmp, { recursive: true, force: true });
+  }
+}
 
 type Options = {
   dir: string;
   user: Person;
   autosaveCommitSeconds: number;
+  /** Silencio tras el último guardado de una nota antes de avisar a `onUserIdle`. Por defecto 6. */
+  idleSeconds?: number;
   beforeUserCommit?: (changedNotes: string[]) => Promise<FileChange[]>;
 };
 
@@ -111,6 +142,9 @@ class Repo implements NotesRepo {
   private timer: NodeJS.Timeout | undefined;
   private closed = false;
   private readonly commitListeners = new Set<(commit: UserCommit) => void>();
+  private readonly idleListeners = new Set<(idle: UserIdle) => void>();
+  private readonly idleTimers = new Map<string, NodeJS.Timeout>();
+  private readonly seen = new Map<string, string>();
 
   constructor(private readonly options: Options, readonly dir: string) {}
 
@@ -283,6 +317,40 @@ class Repo implements NotesRepo {
     });
   }
 
+  private scheduleIdle(notePath: string): void {
+    const previous = this.idleTimers.get(notePath);
+    if (previous) clearTimeout(previous);
+    if (this.closed || this.idleListeners.size === 0) return;
+    const timer = setTimeout(() => {
+      this.idleTimers.delete(notePath);
+      this.notifyIdle(notePath).catch((error: unknown) => {
+        log.error("aviso de nota quieta falló", { message: error instanceof Error ? error.message : String(error) });
+      });
+    }, (this.options.idleSeconds ?? DEFAULT_IDLE_SECONDS) * 1000);
+    timer.unref();
+    this.idleTimers.set(notePath, timer);
+  }
+
+  private async notifyIdle(notePath: string): Promise<void> {
+    const idle = await this.enqueue(async (): Promise<UserIdle | null> => {
+      if (this.closed || this.idleListeners.size === 0) return null;
+      const current = await this.readNoteAt(notePath).catch(() => null);
+      if (current === null) return null;
+      const base = this.seen.get(notePath) ?? (await this.git.raw([LITERAL, "show", `HEAD:${notePath}`]).catch(() => ""));
+      this.seen.set(notePath, current);
+      const diff = await textDiff(base, current);
+      return diff.trim() === "" ? null : { notePath, diff };
+    });
+    if (!idle) return;
+    for (const listener of this.idleListeners) {
+      try {
+        listener(idle);
+      } catch (error) {
+        log.error("oyente de nota quieta falló", { message: error instanceof Error ? error.message : String(error) });
+      }
+    }
+  }
+
   private clearTimer(): void {
     if (this.timer) clearTimeout(this.timer);
     this.timer = undefined;
@@ -380,8 +448,10 @@ class Repo implements NotesRepo {
       if (sha256(current) !== baseHash) {
         throw new RepoError("hash_mismatch", `la nota cambió en disco: ${note}`);
       }
+      if (this.idleListeners.size > 0 && !this.seen.has(note)) this.seen.set(note, current);
       await this.writeAtomic(await resolveInVault(this.dir, note), content);
       this.scheduleAutosave();
+      this.scheduleIdle(note);
       return { hash: sha256(content) };
     });
   }
@@ -459,6 +529,11 @@ class Repo implements NotesRepo {
   onUserCommit(listener: (commit: UserCommit) => void): () => void {
     this.commitListeners.add(listener);
     return () => this.commitListeners.delete(listener);
+  }
+
+  onUserIdle(listener: (idle: UserIdle) => void): () => void {
+    this.idleListeners.add(listener);
+    return () => this.idleListeners.delete(listener);
   }
 
   turnInProgress(): boolean {
@@ -579,6 +654,8 @@ class Repo implements NotesRepo {
     const pending = this.timer !== undefined;
     this.clearTimer();
     this.closed = true;
+    for (const timer of this.idleTimers.values()) clearTimeout(timer);
+    this.idleTimers.clear();
     if (pending) await this.flushUserChanges();
     await this.tail;
   }
@@ -594,7 +671,7 @@ function defaultConfig(user: Person, hasClaude: boolean): AppConfig {
     autosaveCommitSeconds: 30,
     maxAgentSteps: 8,
     generation: {},
-    router: { kind: "off", threshold: 0.7 },
+    router: { kind: "haiku", maxModel: "sonnet", threshold: 0.7 },
     memory: { enabled: true, personaInGit: true },
   };
 }

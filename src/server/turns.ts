@@ -2,7 +2,7 @@ import { type TurnEvent, type TurnInput } from "../core/agent/events";
 import { log } from "../core/log";
 import type { RateWaitSink } from "../core/rate-limit";
 import { runTurn } from "../core/agent/turn";
-import type { TurnRequest } from "../core/schemas";
+import type { ModelRef, TurnRequest } from "../core/schemas";
 import { type AppContext, chooseEngine, getContext } from "./context";
 import { markOutcome } from "./decisions";
 import { readComments, readSettings, requireComment } from "./notes";
@@ -19,23 +19,24 @@ export async function startTurn(request: Request, input: TurnInput): Promise<Res
   return sseResponse(run, request.signal);
 }
 
-/** Turno `think` del buddy (§9.4), sin petición HTTP: los eventos van a `emit`. Lanza turn_in_progress si el repo está ocupado. */
+/** Turno `think` del buddy (§9.4), sin petición HTTP: los eventos van a `emit`. `model` reemplaza al de la nota. Lanza turn_in_progress si el repo está ocupado. */
 export async function runProactiveThink(
   context: AppContext,
   input: Extract<TurnRequest, { action: "think" }>,
   emit: (event: TurnEvent) => void,
+  model?: ModelRef,
 ): Promise<void> {
-  const run = await prepareTurn(context, input);
+  const run = await prepareTurn(context, input, model);
   await run(emit);
 }
 
-async function prepareTurn(context: AppContext, input: TurnInput): Promise<Run> {
+async function prepareTurn(context: AppContext, input: TurnInput, model?: ModelRef): Promise<Run> {
   const settings = await readSettings(context.repo, input.path);
   if (input.action === "reply" || input.action === "apply") {
     requireComment(await readComments(context.repo, input.path), input.commentId);
   }
   const waits: RateWaitSink = {};
-  const { ref, engine } = await chooseEngine(context, settings.model, input, waits);
+  const { ref, engine } = await chooseEngine(context, model ?? settings.model, input, waits);
   const memory = await memorySetup(context, input);
   return async (emit, signal) => {
     let ok = false;

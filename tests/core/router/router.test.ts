@@ -184,9 +184,32 @@ describe("config y routerFromConfig", () => {
   };
   const cfg = (router?: unknown) => AppConfig.parse(router === undefined ? base : { ...base, router });
 
-  it("sin router en el config queda apagado con umbral 0.6", () => {
-    expect(cfg().router).toEqual({ kind: "off", threshold: 0.6 });
-    expect(routerFromConfig(cfg(), envOf({ MACA_ROUTER_URL: "http://x" }))).toBeNull();
+  it("sin router en el config queda en haiku con tope sonnet y umbral 0.6", () => {
+    expect(cfg().router).toEqual({ kind: "haiku", maxModel: "sonnet", threshold: 0.6 });
+  });
+
+  it("kind haiku sin proveedor claude-code se comporta como sin router, con o sin URL de Laya", () => {
+    const engineFor = () => {
+      throw new Error("no debería pedirse un motor");
+    };
+    expect(routerFromConfig(cfg(), envOf({ MACA_ROUTER_URL: "http://x" }), engineFor)).toBeNull();
+    expect(routerFromConfig(cfg({ kind: "haiku" }), envOf({}), engineFor)).toBeNull();
+  });
+
+  it("kind haiku con proveedor claude-code pide el motor de claude-haiku-5-5 y no necesita MACA_ROUTER_URL", () => {
+    const conClaude = AppConfig.parse({ ...base, providers: [...base.providers, { id: "claude", kind: "claude-code" }] });
+    const pedidos: string[] = [];
+    const router = routerFromConfig(conClaude, envOf({}), (provider, model) => {
+      pedidos.push(`${provider.id}/${model}`);
+      return {} as never;
+    });
+    expect(router?.name).toBe("haiku");
+    expect(pedidos).toEqual(["claude/claude-haiku-5-5"]);
+    expect(routerFromConfig(AppConfig.parse({ ...conClaude, router: { kind: "off" } }), envOf({}), () => ({}) as never)).toBeNull();
+  });
+
+  it("laya sin URL en el entorno queda sin router", () => {
+    expect(routerFromConfig(cfg({ kind: "laya" }), envOf({}))).toBeNull();
   });
 
   it("rechaza umbrales fuera de 0.5–0.99 y campos de secretos", () => {

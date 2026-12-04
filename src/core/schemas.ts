@@ -178,7 +178,8 @@ export type NoteSettings = z.infer<typeof NoteSettings>;
 
 export const RouterConfig = z
   .object({
-    kind: z.enum(["off", "laya", "jev"]).default("off"),
+    kind: z.enum(["off", "haiku", "laya", "jev"]).default("haiku"),
+    maxModel: z.enum(["haiku", "sonnet", "opus"]).default("sonnet"),
     threshold: z.number().min(0.5).max(0.99).default(0.6),
     timeoutMs: z.number().int().min(100).max(60_000).optional(),
   })
@@ -204,7 +205,7 @@ export const AppConfig = z
     autosaveCommitSeconds: z.number().int().min(5).max(3600).default(30),
     maxAgentSteps: z.number().int().min(1).max(20).default(8),
     generation: z.record(z.string().min(3).max(233), GenerationParams).default({}),
-    router: RouterConfig.default({ kind: "off", threshold: 0.6 }),
+    router: RouterConfig.default({ kind: "haiku", maxModel: "sonnet", threshold: 0.6 }),
     memory: MemoryConfig.default({ enabled: true, personaInGit: true }),
   })
   .strict()

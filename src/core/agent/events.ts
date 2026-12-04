@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { BuddyHow } from "../router/types";
+import { BuddyHow, BuddyModel } from "../router/types";
 import { Anchor, Comment, ModelRef, Range, ThreadMessage, type TurnRequest, Usage } from "../schemas";
 
 export const TurnAction = z.enum(["ask", "think", "reply", "apply"]);
@@ -48,13 +48,18 @@ export const BuddyDecisionEventSchema = z.object({
   notePath: z.string(),
   intervene: z.boolean(),
   how: BuddyHow,
+  model: BuddyModel.optional(),
   confidence: z.number(),
   reason: z.string(),
 });
 export type BuddyDecisionEvent = z.infer<typeof BuddyDecisionEventSchema>;
 
-/** Eventos del canal `GET /api/buddy/events?path=`: decisiones del buddy y los eventos de sus turnos `think`. */
-export const BuddyEventSchema = z.union([BuddyDecisionEventSchema, TurnEventSchema]);
+/** El buddy pasó las reglas de silencio y empieza a decidir si interviene: la UI muestra «Maca está leyendo…». No pertenece a un turno. */
+export const BuddyReadingEventSchema = z.object({ type: z.literal("buddy.reading"), notePath: z.string() });
+export type BuddyReadingEvent = z.infer<typeof BuddyReadingEventSchema>;
+
+/** Eventos del canal `GET /api/buddy/events?path=`: decisiones del buddy, su aviso de lectura y los eventos de sus turnos `think`. */
+export const BuddyEventSchema = z.union([BuddyDecisionEventSchema, BuddyReadingEventSchema, TurnEventSchema]);
 export type BuddyEvent = z.infer<typeof BuddyEventSchema>;
 
 export type TurnInput =

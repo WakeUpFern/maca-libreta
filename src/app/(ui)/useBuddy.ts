@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { type TurnEvent, TurnEventSchema } from "../../core/agent/events";
+import { BuddyDecisionEventSchema, type TurnEvent, TurnEventSchema } from "../../core/agent/events";
 import type { Range } from "../../core/schemas";
 import { rangoCambiado } from "./rango";
 
@@ -51,19 +51,30 @@ export function useBuddy({ path, leerTexto, alEventoTurno, alTerminarTurno }: Op
     base.current = callbacks.current.leerTexto();
     const fuente = new EventSource(`/api/buddy/events?path=${encodeURIComponent(path)}`);
 
+    const empezarALeer = (actualizarBase: boolean) => {
+      const actual = callbacks.current.leerTexto();
+      const cambio = base.current === null ? null : rangoCambiado(base.current, actual);
+      if (actualizarBase) base.current = actual;
+      limpiarTemporizador();
+      desde.current = Date.now();
+      setRango(cambio);
+      setLeyendo(true);
+      temporizador.current = setTimeout(dejarDeLeer, LECTURA_MAXIMA_MS);
+    };
+
+    const alLeer = () => empezarALeer(false);
+
+    const alDecidir = (crudo: MessageEvent<string>) => {
+      const analizado = BuddyDecisionEventSchema.safeParse(JSON.parse(crudo.data));
+      if (analizado.success && !analizado.data.intervene) dejarDeLeer();
+    };
+
     const alTurno = (crudo: MessageEvent<string>) => {
       const analizado = TurnEventSchema.safeParse(JSON.parse(crudo.data));
       if (!analizado.success) return;
       const evento = analizado.data;
       if (evento.type === "turn.start") {
-        const actual = callbacks.current.leerTexto();
-        const cambio = base.current === null ? null : rangoCambiado(base.current, actual);
-        base.current = actual;
-        limpiarTemporizador();
-        desde.current = Date.now();
-        setRango(cambio);
-        setLeyendo(true);
-        temporizador.current = setTimeout(dejarDeLeer, LECTURA_MAXIMA_MS);
+        empezarALeer(true);
       }
       callbacks.current.alEventoTurno(evento);
       if (evento.type !== "turn.end") return;
@@ -73,6 +84,8 @@ export function useBuddy({ path, leerTexto, alEventoTurno, alTerminarTurno }: Op
     };
 
     for (const tipo of TIPOS_TURNO) fuente.addEventListener(tipo, alTurno as EventListener);
+    fuente.addEventListener("buddy.reading", alLeer);
+    fuente.addEventListener("buddy.decision", alDecidir as EventListener);
     return () => {
       fuente.close();
       limpiarTemporizador();

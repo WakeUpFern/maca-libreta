@@ -1,0 +1,51 @@
+.termometro {
+  display: grid;
+  gap: var(--maca-space-2);
+}
+
+.tubo {
+  height: 10px;
+  border-radius: var(--maca-radio-full);
+  background: var(--maca-superficie-2);
+  border: 1px solid var(--maca-linea);
+  overflow: hidden;
+}
+
+.mercurio {
+  height: 100%;
+  background: var(--maca-acento);
+  border-radius: var(--maca-radio-full);
+  transition: width 160ms ease, background-color 160ms ease;
+}
+
+.termometro[data-nivel="opus"] .mercurio {
+  background: var(--maca-coral);
+}
+
+.control {
+  width: 100%;
+  margin: 0;
+  accent-color: var(--maca-acento-texto);
+}
+
+.termometro[data-nivel="opus"] .control {
+  accent-color: var(--maca-coral);
+}
+
+.marcas {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.8125rem;
+  color: var(--maca-tinta-3);
+}
+
+.marcaActiva {
+  color: var(--maca-tinta);
+  font-weight: 600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mercurio {
+    transition: none;
+  }
+}

@@ -341,3 +341,33 @@ test("reasoning.delta muestra «Estoy pensando» y el texto al desplegar", async
   await page.evaluate(() => (window as unknown as { cerrarTurno: () => void }).cerrarTurno());
   await expect(page.getByTestId("razonamiento")).toHaveCount(0);
 });
+
+test("el tope de modelo está en Sonnet por defecto y al subirlo a Opus avisa y guarda router.maxModel", async ({ page, request }) => {
+  const restaurar = await prepararOllama(request);
+  try {
+    await page.goto("/");
+    await page.getByRole("button", { name: "Ajustes de la app" }).click();
+    const dialogo = dialogoApp(page);
+    await expect(dialogo).toBeVisible();
+
+    const tope = dialogo.getByRole("slider", { name: "Modelo más inteligente que Maca puede usar sola" });
+    await expect(tope).toHaveAttribute("aria-valuetext", "Sonnet");
+    await expect(dialogo.getByText("Opus gasta mucha más cuota")).toHaveCount(0);
+
+    await tope.focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(tope).toHaveAttribute("aria-valuetext", "Opus");
+    await expect(
+      dialogo.getByText("Opus gasta mucha más cuota de tu suscripción. Maca solo lo usará cuando la tarea de verdad lo amerite."),
+    ).toBeVisible();
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/tope-opus.png` });
+
+    await dialogo.getByRole("button", { name: "Guardar ajustes" }).click();
+    await expect(dialogo).toBeHidden();
+    const dir = process.env.MACA_E2E_VAULT ?? "";
+    const config = JSON.parse(await readFile(join(dir, ".notes-app", "config.json"), "utf8")) as { router: { maxModel: string } };
+    expect(config.router.maxModel).toBe("opus");
+  } finally {
+    await restaurar();
+  }
+});

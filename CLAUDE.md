@@ -62,7 +62,7 @@ Reglas:
 - Invariante: un turno que Maca inicia por su cuenta nunca cambia el `.md`. Hay una prueba para eso y no se borra.
 - No implementar OAuth propio de Claude. La suscripción solo se usa a través del Claude Agent SDK.
 - Las API keys nunca se escriben en el repo de notas, en logs ni en commits.
-- Todo SVG de la IA se sanitiza antes de guardarse o mostrarse.
+- Todo SVG de la IA se sanitiza; todo HTML de la IA se muestra solo dentro del iframe aislado de SPEC (sin `allow-same-origin`, con CSP sin red) y nunca se inserta en el DOM de Maca.
 - Commits con Conventional Commits (`feat:`, `fix:`, `test:`, `docs:`).
 
 ## Skills y subagentes

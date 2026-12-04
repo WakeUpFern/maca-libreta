@@ -1,6 +1,6 @@
 # 061 — Lienzo HTML y markdown, sin reglas de dibujo
 
-**Estado:** pendiente (después de 059, 060 y 062: comparte `schemas.ts` con 060 y la vista previa con 062)
+**Estado:** pendiente (después de 060 y 062: comparte `schemas.ts` con 060 y la vista previa con 062)
 **Modelo asignado:** sonnet (esquema, herramienta, prompt, almacenamiento y UI; la frontera de seguridad está fijada aquí)
 **Historial:** —
 **Decisión:** Fernando, 2026-12-04: el lienzo funciona como HTML y lector de markdown, sin reglas de dibujo. Claude crea sus propios assets. A futuro: live coding y que la persona dibuje y Claude lea lo que ve.
@@ -22,6 +22,7 @@ Que Maca pueda dejar bajo un párrafo un lienzo de HTML propio (interactivo) o d
 - La herramienta `draw` se reemplaza por `canvas`: `{ quote: string, title: string(1..200), format: "html" | "md", content: string(1..200_000) }`. Sin chequeos de diseño (`svg-layout` ya no se aplica a lo nuevo). `draw` desaparece de los juegos de herramientas; los SVG viejos se siguen leyendo y mostrando sanitizados como hoy.
 - `dibujo.md` se borra. Lo reemplaza `lienzo.md`, solo con el contrato: documento autocontenido; no hay red (todo pedido externo falla); ocupa el 100 % del ancho; usa `prefers-color-scheme` si le importa el tema. Ninguna regla de estilo, tamaño ni cantidad de elementos.
 - **Frontera de seguridad (no negociable):** el HTML se muestra en `<iframe sandbox="allow-scripts" srcdoc=…>`, sin `allow-same-origin` ni `allow-top-navigation`, ni formularios ni ventanas emergentes. Al `srcdoc` se le antepone `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:">`. El HTML nunca se inserta en el DOM de Maca. La altura llega por `postMessage({ type: "maca:altura", alto })`; el padre acepta solo mensajes cuyo `event.source` sea ese iframe y limita el alto a 4000 px.
+- `NoteView.drawings[].svg` se renombra a `content` (el contenido del archivo según `format`); la UI se ajusta.
 - `format: "md"` se muestra con el mismo renderizador sanitizado de `VistaPrevia`.
 - Los comentarios (`HiloComentario`) muestran su cuerpo como markdown con ese mismo renderizador (hoy sale `**Concepto:**` crudo).
 - `mock-model.ts`: el guion que dibujaba ahora llama `canvas` con un HTML pequeño que usa un `<script>`.

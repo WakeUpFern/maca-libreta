@@ -1,8 +1,8 @@
 # 059 — SPEC: lienzo HTML, Haiku como portero y editor visual
 
-**Estado:** pendiente (va primero)
+**Estado:** aprobado
 **Modelo asignado:** haiku (solo texto; las interfaces ya están fijadas en 060–062)
-**Historial:** —
+**Historial:** haiku, intento 1: PASS. El líder fijó `NoteView.drawings[].content` (antes `svg`).
 
 ## Objetivo
 

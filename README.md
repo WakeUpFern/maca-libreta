@@ -1,6 +1,6 @@
 # Maca Libreta
 
-Una app de notas donde la IA piensa contigo sin adueñarse de lo que escribes. Escribes en markdown; la IA puede comentar párrafos, hacer preguntas, dibujar diagramas debajo del texto y, solo si lo pides, editar la nota. Cada cambio de la IA es un commit de git que puedes ver y revertir.
+Una app de notas donde la IA piensa contigo sin adueñarse de lo que escribes. Escribes en markdown; la IA puede comentar párrafos, hacer preguntas, crear lienzos (HTML interactivo o markdown) debajo del texto y, solo si lo pides, editar la nota. Cada cambio de la IA es un commit de git que puedes ver y revertir.
 
 Las notas son archivos `.md` dentro de un vault: una carpeta que es un repositorio git. El motor por defecto es Claude Code, a través de tu propia sesión. También funciona con cualquier proveedor compatible con OpenAI (NVIDIA NIM, DeepSeek, Qwen, OpenRouter, etc.) y con modelos locales de Ollama.
 
@@ -182,7 +182,7 @@ En el host, arranca Ollama con `OLLAMA_HOST=0.0.0.0 ollama serve`, o configura l
 
 ### Router opcional (portero)
 
-Maca siempre lee tus cambios guardados. Sin router, el modelo decide si comenta. Con un router de decisiones puedes filtrar antes. Se configura solo en `config.json` (sección `router`, con `kind` `laya` o `jev`); la interfaz no lo ofrece. El router corre en un contenedor aparte, `laya`, que solo se levanta con su perfil:
+Maca siempre lee tus cambios guardados. Por defecto, un portero con Haiku decide si interviene y con qué modelo (Sonnet por defecto). Usa tu sesión de Claude Code, así que gasta cuota de tu suscripción. Para apagarlo, pon `"router": { "kind": "off" }` en `config.json`; entonces el modelo decide si comenta. En Ajustes, la pestaña Modelo deja elegir el tope de modelo que Maca puede usar sola (Haiku, Sonnet u Opus; Opus gasta mucha más cuota). Un router de decisiones distinto, con `kind` `laya` o `jev`, se configura solo en `config.json`; la interfaz no lo ofrece. El router `laya` corre en un contenedor aparte, que solo se levanta con su perfil:
 
 ```sh
 # En .env: LAYA_API_KEY=<una clave cualquiera>, MACA_ROUTER_URL=http://laya:8000 y MACA_ROUTER_KEY=<la misma clave>

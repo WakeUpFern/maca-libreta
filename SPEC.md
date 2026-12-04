@@ -4,6 +4,8 @@ Especificación técnica del MVP web. Deriva de `docs/descripcion.md` (fuente de
 
 Estado: **aprobado (fase 1).** Las decisiones de la sección 1 marcadas como *confirmado* las tomó Fernando el 2026-12-01; las demás siguen siendo supuestos.
 
+Decisiones del 2026-12-04: S33 (lienzo HTML y markdown), S34 (Haiku como portero) y S35 (editor visual). Se implementan en los tickets 060–062; hasta que se integren, el código puede seguir como antes.
+
 ## Índice
 
 1. [Supuestos y decisiones](#1-supuestos-y-decisiones)
@@ -51,6 +53,9 @@ Cada pregunta abierta de la descripción tiene aquí una decisión. Todas son **
 | S17 | Ruta de notas en la API | Se pasa como query `?path=` en lugar de segmentos de URL. | Evita problemas de codificación con espacios y acentos. |
 | S27 | Config inicial con Claude Code | Si `config.json` no existe y `claude` está en el `PATH`, se crean los proveedores `claude-code` (id `claude`) y `ollama`, con `defaultModel` `claude/claude-sonnet-5-5`. Sin `claude`, solo `ollama`. Un `config.json` existente no se migra (§12.7.1). | El buddy despierta seguido: Sonnet gasta menos cuota que Opus. Se cambia en Ajustes. |
 | S32 | ¿Maca comenta sola? | **Confirmado (2026-12-03): Maca siempre lee; el modelo decide si comenta; solo escribe cuando la persona lo pide.** No hay modos por nota. El turno `think` (solo lo lanza el buddy) usa las herramientas de comentar y nunca cambia el texto; `ask` y `reply` pueden editar; `apply` edita siempre (§7.3). Sin router, el buddy corre `think` y el modelo decide. Ajusta S3 y S11 y reemplaza S21 y S26 (buddy apagado por defecto y enfriamiento en config). | Un ajuste por nota duplicaba lo que ya decide cada turno. Con el límite en las herramientas (§7.3), el invariante no depende de un ajuste. |
+| S33 | ¿Qué es un dibujo? | **Decidido (2026-12-04, Fernando): el lienzo funciona como HTML y lector de markdown, sin reglas de dibujo.** Claude crea sus propios assets con la herramienta `canvas` (§7.2): HTML interactivo o markdown, sin guía de estilo, tamaño ni cantidad de elementos. El HTML corre dentro del iframe aislado de §11.3 y nunca entra al DOM de Maca. Reemplaza la herramienta `draw`, la guía de dibujo (`dibujo.md`, §8) y la revisión de composición de `svg-layout` (§11.1b) para lo nuevo; `how: dibujar` del buddy significa crear un lienzo. Los SVG ya guardados siguen leyéndose y mostrándose sanitizados (§11). S14 sigue vigente: el índice sigue en `drawings.json`. A futuro: live coding y que la persona dibuje para que Claude lea lo que ve. | Fernando prefiere que Claude cree sus propios assets a seguir una guía de estilo. Sin reglas de estilo, el lienzo no necesita chequeos de diseño. |
+| S34 | ¿Quién decide si Maca interviene? | **Decidido (2026-12-04, Fernando): Haiku es el portero por defecto (§16).** Tras una pausa de escritura, decide si Maca interviene, cómo y con qué modelo: Sonnet por defecto; Opus solo si `router.maxModel` es `"opus"` (la persona lo activa en Ajustes con advertencia) y la tarea lo amerita. Sus decisiones son el dataset para entrenar a Laya después. Cambia el default de `kind` de §4 y §16 (antes `off`). Sin router, el buddy sigue como en S32. | Haiku cuesta poca cuota y decide en segundos; Sonnet es el piso de calidad de la respuesta. Sus decisiones alimentan el router propio de Laya. |
+| S35 | ¿Cómo se edita el formato? | **Decidido (2026-12-04, Fernando): editor visual con markdown enriquecido, sin barra fija.** Se queda CodeMirror y el `.md` sigue siendo el texto del editor, así que offsets y anclajes no cambian. Vista en vivo: los marcadores se ocultan fuera de su línea o tramo. Sintaxis en §2 («Editor visual»). Al seleccionar texto aparece un menú con el formato, como en Word. Reemplaza la barra de formato (ticket 023, §15). Los atajos Ctrl+B, Ctrl+I, Ctrl+U, Ctrl+Shift+X y Ctrl+Shift+H se quedan. | El formato se aplica a la selección y la barra fija sobra. Enriquecer el markdown evita un formato propio que no se lea en texto plano. |
 
 ## 2. Arquitectura del código
 
@@ -89,6 +94,15 @@ tests/
 
 **Interfaz:** fuentes Manrope y DM Mono como paquetes `@fontsource` (la guía de FEBAcode pide no depender de un servicio externo), iconos `lucide-react`, componentes en `src/app/(ui)/components/` con los nombres de la guía. E2E con `@playwright/test` (`pnpm e2e`).
 
+**Editor visual (S35, ticket 062).** CodeMirror muestra el `.md` en vivo: los marcadores de markdown se ocultan cuando el cursor no está en su línea o tramo. La sintaxis que se guarda en el `.md` es:
+
+- títulos `#`–`###` (`#Hola` sin espacio no es título; al escribir `# ` al inicio de línea, la línea se ve como título de inmediato), **negrita** `**`, *cursiva* `*`, tachado `~~`, listas, tareas `- [ ]`, citas `>`, código `` ` `` y bloques, enlaces;
+- subrayado `<u>texto</u>`;
+- marcatextos `==texto==` (amarillo) o `<mark style="background-color:#RRGGBB">texto</mark>`;
+- color de letra `<span style="color:#RRGGBB">texto</span>`.
+
+Los colores salen de una paleta fija de 8 en `src/app/(ui)/paleta-texto.ts`, derivada de la guía de diseño. `VistaPrevia` acepta esas etiquetas solo con un `style` de esa forma y esos colores; cualquier otro `style` se descarta. Al seleccionar texto, un menú ofrece tipo de texto (normal, título 1–3), negrita, cursiva, subrayado, tachado, marcatextos con paleta, color de letra con paleta, enlace, código y el campo «Pídele a Maca». Aplicar un formato a un tramo que ya lo tiene lo quita, y aplicar un color dos veces reemplaza el color sin anidar. No hay fuente ni tamaño libres: el tamaño lo dan los títulos. Las pestañas Editar y Vista previa se quedan.
+
 **Regla de import:** una prueba (o regla de lint) falla si algún archivo de `src/core/` importa `next`, `react` o `@/app`.
 
 ## 3. Repo de notas en disco
@@ -110,7 +124,7 @@ $MACA_VAULT_DIR/
 - Una nota es cualquier `*.md` fuera de `.notes-app/` y de carpetas `*.md.meta/`.
 - `.meta/` se crea perezosamente (solo cuando hay comentarios, dibujos o settings distintos del default).
 - Renombrar o borrar una nota mueve o borra su `.meta/` en el mismo commit.
-- `drawing.file` solo puede ser `drawings/d_<ULID>.svg`; otro valor es `invalid_meta`. Un dibujo cuyo `.svg` falta o no pasa el sanitizado se omite al servir y se registra en el log.
+- `drawing.file` solo puede ser `drawings/d_<ULID>.<svg|html|md>` (S33, `format` en §4); otro valor es `invalid_meta`. Un dibujo `svg` cuyo archivo falta o no pasa el sanitizado se omite al servir y se registra en el log. Los `html` y `md` se sirven tal cual: su seguridad está en el cliente (§11.3 y §13).
 - Rutas válidas: relativas, segmentos sin `..`, sin empezar con `.`, terminan en `.md`, máximo 255 bytes. Se normalizan a NFC. Cualquier otra ruta responde 400.
 - El `.md` se lee y escribe como UTF-8 sin tocar finales de línea ni salto final: el servidor nunca normaliza el contenido.
 
@@ -177,7 +191,8 @@ export const Drawing = z.object({
   anchor: Anchor,            // párrafo bajo el que va
   title: z.string().min(1).max(200),
   author: Author,
-  file: z.string(),          // "drawings/<id>.svg", relativo a .meta/
+  format: z.enum(["svg", "html", "md"]).default("svg"), // S33; un drawings.json viejo sin format es svg
+  file: z.string(),          // "drawings/<id>.<svg|html|md>", relativo a .meta/
   createdAt: Iso,
 });
 export const DrawingsFile = z.object({ version: z.literal(1), drawings: z.array(Drawing) });
@@ -245,6 +260,14 @@ export const NoteSettings = z.object({
 });
 export type NoteSettings = z.infer<typeof NoteSettings>;
 
+// ---- Router del buddy (§16; S34) ----
+export const RouterConfig = z.object({
+  kind: z.enum(["off", "haiku", "laya", "jev"]).default("haiku"),
+  maxModel: z.enum(["haiku", "sonnet", "opus"]).default("sonnet"), // tope que el portero no puede pasar
+  threshold: z.number().min(0.5).max(0.99).default(0.6), // solo laya y jev
+  timeoutMs: z.number().int().positive().optional(),     // solo laya y jev
+});
+
 // ---- Config global (.notes-app/config.json) — NUNCA contiene secretos ----
 export const AppConfig = z.object({
   version: z.literal(1),
@@ -261,8 +284,8 @@ export const AppConfig = z.object({
     model: ModelRef.optional(),
     personaInGit: z.boolean().default(true),
   }).strict().default({ enabled: true, personaInGit: true }),
-  // Router opcional del buddy (§16). Solo se edita en config.json. No hay `buddy` (S32): el buddy siempre está activo.
-  router: RouterConfig.default({ kind: "off", threshold: 0.6 }),
+  // Router del buddy (§16; default haiku, S34). `kind` se edita en config.json; `maxModel` también en Ajustes. No hay `buddy` (S32): el buddy siempre está activo.
+  router: RouterConfig.default({ kind: "haiku", maxModel: "sonnet", threshold: 0.6 }),
 }).strict(); // .strict() rechaza llaves extra en PUT /api/config, p. ej. un "apiKey" pegado a mano. Al leer config.json, una llave `buddy` heredada se descarta sin error.
 
 // ---- Nota tal como la entrega la API ----
@@ -272,7 +295,7 @@ export const NoteView = z.object({
   hash: z.string(), // sha256 del contenido; control de concurrencia optimista
   settings: NoteSettings,
   comments: z.array(Comment.extend({ range: Range.nullable() })), // null si huérfano
-  drawings: z.array(Drawing.extend({ range: Range.nullable(), svg: z.string() })),
+  drawings: z.array(Drawing.extend({ range: Range.nullable(), content: z.string() })), // contenido del archivo según `format` (S33; antes `svg`)
 });
 
 // ---- Historial ----
@@ -367,12 +390,12 @@ export const TurnRequest = z.discriminatedUnion("action", [
 | --- | --- |
 | `GET /api/memory?folder=` | `{ memory: string \| null, persona: string \| null }` (texto tal cual) |
 | `PUT /api/memory` `{ kind: "memory" \| "persona", folder, content }` | Escribe solo esos dos archivos (Zod estricto; 400 con cualquier otra ruta o campo). Commit del usuario; con `memory.personaInGit: false`, la persona se escribe sin commit. |
-| `GET /api/router/dataset` | CSV `state,intervenir,como` para `laya fit` (solo decisiones `accepted`, `dismissed` y `replied`; ver `docs/router/afinar.md`) |
+| `GET /api/router/dataset` | CSV `state,intervenir,como,model` para `laya fit` (solo decisiones `accepted`, `dismissed` y `replied`; ver `docs/router/afinar.md`) |
 | `GET /api/buddy/status?kind=laya\|jev` | `{ kind, configured, reachable }`; Laya se sondea con `GET {MACA_ROUTER_URL}/health`, Jev no (`reachable: null`) |
 
-**Registro de decisiones (039).** `.notes-app/router/decisiones.jsonl`, ignorado por git (el vault lo agrega a su `.gitignore`), una línea por decisión en que el router sí contestó. Resultados: `pending`, `silent`, `replied`, `accepted`, `dismissed`, `ignored` (`pending` con 7 días o más). No hay endpoint que lo muestre; lo lee `laya fit` vía `/api/router/dataset`. `passages` (opcional) guarda el texto original de cada pasaje comentado para saber si se editó antes de resolver.
+**Registro de decisiones (039).** `.notes-app/router/decisiones.jsonl`, ignorado por git (el vault lo agrega a su `.gitignore`), una línea por decisión en que el router sí contestó. Resultados: `pending`, `silent`, `replied`, `accepted`, `dismissed`, `ignored` (`pending` con 7 días o más). No hay endpoint que lo muestre; lo lee `laya fit` vía `/api/router/dataset`. `model` (opcional, S34) guarda el modelo que eligió el portero. `passages` (opcional) guarda el texto original de cada pasaje comentado para saber si se editó antes de resolver.
 
-**Interfaz de la proactividad (040, retirada en el ticket 056).** La pestaña «Maca proactiva», el interruptor, «Esto no ayudó» y el panel «¿Por qué?» salen de la interfaz. El router se configura solo en `config.json` (§16). «Maca está leyendo…» con subrayado del pasaje se mantiene. Cliente: el turno se cierra en `turn.end`; `memory.updated` llega después como aviso aparte.
+**Interfaz de la proactividad (040, retirada en el ticket 056).** La pestaña «Maca proactiva», el interruptor, «Esto no ayudó» y el panel «¿Por qué?» salen de la interfaz. El router se configura en `config.json` (§16); la interfaz solo ofrece el tope de modelo (S34). «Maca está leyendo…» (con subrayado del pasaje) lo enciende `buddy.reading` (§6) y se apaga si el portero calla o al terminar el turno. Cliente: el turno se cierra en `turn.end`; `memory.updated` llega después como aviso aparte.
 
 ### 5.5 Modelos y config
 
@@ -394,8 +417,8 @@ SSE con `event: <tipo>` y `data: <JSON>`. Cada evento lleva `turnId`. El cliente
 | `tool.result` | `{ callId, name, ok: boolean, error?: string }` | Resultado (incluye fallos de `replace` ambiguos) |
 | `comment.created` | `{ comment: Comment & { range } }` | Comentario nuevo (aún no en disco) |
 | `comment.replied` | `{ commentId, message: ThreadMessage }` | Respuesta en un hilo |
-| `drawing.start` | `{ drawingId, anchor, range, title }` | Empieza un dibujo |
-| `drawing.element` | `{ drawingId, index, element: string }` | Un elemento SVG completo y ya sanitizado |
+| `drawing.start` | `{ drawingId, anchor, range, title, format }` | Empieza un lienzo (`format`: svg, html o md; S33) |
+| `drawing.element` | `{ drawingId, index, element: string }` | Un elemento SVG completo y ya sanitizado (solo lienzos `svg`) |
 | `drawing.end` | `{ drawingId }` | Dibujo completo |
 | `note.preview` | `{ content }` | Contenido en memoria tras una edición (turnos con juego `write`) |
 | `reasoning.delta` | `{ text }` | Razonamiento del modelo (`reasoning_content`), si el proveedor lo transmite. Solo se muestra; nunca se guarda ni entra al historial |
@@ -404,13 +427,14 @@ SSE con `event: <tipo>` y `data: <JSON>`. Cada evento lleva `turnId`. El cliente
 | `turn.end` | `{ requests?, status: "ok" \| "noop" \| "error" \| "aborted" }` | Último evento del turno. `noop` = la IA no cambió nada (sin commit). `requests` no cuenta la consolidación de memoria |
 | `memory.updated` | `{ sha, applied }` | Después de `turn.end`, si la consolidación (§9.7) hizo su commit y el stream sigue abierto; si no, no se emite |
 | `rate.wait` | `{ seconds }` | El proveedor respondió 429 y el servidor espera antes de reintentar (`Retry-After` o 20 s y 40 s; ticket 026) |
+| `buddy.reading` | `{ type, notePath }` | Evento del buddy, no de turno: se publica cuando pasa las reglas de silencio (§9.4) y empieza a decidir, antes de `turn.start`. No se publica si calla por esas reglas. |
 | `error` | `{ code, message }` | Antes de `turn.end` con `status: "error"`. Códigos del ejecutor: `comment_not_found`, `invariant_violation`, `hash_mismatch` (la nota cambió en disco durante un turno que la edita), `model_error`, `invalid_path`, `internal` y los de `RepoError`. Códigos del motor (`EngineError`, §12.7.2): `engine_unavailable`, `rate_limited`, `provider_error`, `model_unsupported`, `model_error` |
 
-**Streaming de dibujos.** Si el proveedor transmite la entrada de la herramienta en partes, el servidor extrae cada elemento SVG en cuanto se cierra, lo sanitiza y emite `drawing.element`. Si no, emite todos al recibir la llamada completa. La animación del cliente es la misma en ambos casos.
+**Streaming de dibujos (solo `svg`, S33).** Si el proveedor transmite la entrada de la herramienta en partes, el servidor extrae cada elemento SVG en cuanto se cierra, lo sanitiza y emite `drawing.element`. Si no, emite todos al recibir la llamada completa. La animación del cliente es la misma en ambos casos. Un `canvas` (`html` o `md`) llega entero en la llamada: el servidor lo guarda y emite `drawing.start` y `drawing.end`, sin `drawing.element`.
 
 **Límite de peticiones (ticket 026).** `resolveModel` envuelve `fetch` con `rateLimitedFetch` (`src/core/rate-limit.ts`): ante un 429 espera `Retry-After` (máx. 65 s) o 20 s y luego 40 s, y reintenta hasta 2 veces; un 5xx se reintenta una vez tras 2 s. `streamText` usa `maxRetries: 0`. `turn.end` lleva `requests` (pasos + reintentos por límite; lo cuenta el motor). En `aiSdkEngine` (§12.7.2), un `APICallError` 429 termina en el código `rate_limited` con mensaje en español; otro estado, en `provider_error`.
 
-**Detalles del ejecutor (ticket 009).** El `input` de `tool.call` de `draw` omite `svg`, que llega sin sanitizar. Si ya hay un turno en el repo, `runTurn` lanza `RepoError` `turn_in_progress` sin emitir eventos, y la ruta responde 409; cualquier otro fallo termina en `error` + `turn.end`.
+**Detalles del ejecutor (ticket 009).** El `input` de `tool.call` de `canvas` omite `content`, que puede ser largo. Si ya hay un turno en el repo, `runTurn` lanza `RepoError` `turn_in_progress` sin emitir eventos, y la ruta responde 409; cualquier otro fallo termina en `error` + `turn.end`.
 
 ## 7. Herramientas del agente
 
@@ -452,13 +476,14 @@ export const toolSchemas = {
   }),
   // salida: { ok: true }
 
-  draw: z.object({
-    quote: Quote.describe("Cita del párrafo bajo el que va el dibujo."),
+  canvas: z.object({
+    quote: Quote.describe("Cita del párrafo bajo el que va el lienzo."),
     title: z.string().min(1).max(200),
-    svg: z.string().min(1).max(100_000)
-      .describe("SVG de solo trazos, viewBox='0 0 640 H' con H<=960. Elementos: path, line, polyline, circle, text. Sin rellenos."),
+    format: z.enum(["html", "md"]),
+    content: z.string().min(1).max(200_000)
+      .describe("Documento autocontenido, HTML o markdown. Sin red; ver lienzo.md (§8)."),
   }),
-  // salida: { id } o error si tras sanitizar no queda ningún elemento
+  // salida: { id }. Sin chequeos de diseño (S33): svg-layout no se aplica a lo nuevo
 
   replace: z.object({ old_text: Quote, new_text: z.string().max(20_000) }),
   insert_after: z.object({ anchor_text: Quote, new_text: z.string().min(1).max(20_000) }),
@@ -472,7 +497,7 @@ export const toolSchemas = {
 
 | Turno (`action`) | Juego (`ToolMode`) | Herramientas que existen para el modelo |
 | --- | --- | --- |
-| `think` | `comment` | `read_note`, `comment`, `reply_comment`, `draw` |
+| `think` | `comment` | `read_note`, `comment`, `reply_comment`, `canvas` |
 | `ask`, `reply` | `write` | Todas |
 | `apply` | `apply` | `read_note`, `replace`, `insert_after`, `insert_before`, `delete`, `reply_comment` |
 
@@ -493,9 +518,9 @@ Tras cada operación exitosa, los comentarios y dibujos se reanclan contra el nu
 
 ## 8. Prompts de sistema
 
-En `src/core/agent/prompts.ts`. El prompt final es: base común (que termina con el contexto heredado, §8.4b) + línea del juego `comment` (solo si aplica) + guía de dibujo (salvo `apply`) + instrucciones de la nota + mensaje de la acción.
+En `src/core/agent/prompts.ts`. El prompt final es: base común (que termina con el contexto heredado, §8.4b) + línea del juego `comment` (solo si aplica) + `lienzo.md` (salvo `apply`) + instrucciones de la nota + mensaje de la acción.
 
-Los textos viven en `src/core/agent/comportamiento/*.md` y son la fuente de verdad de su redacción: esta sección fija qué archivo aporta cada parte, sus huecos y cómo se arma, no copia el texto (se editan como notas y el diff de un cambio de tono se lee en el `.md`). Los carga `src/core/agent/comportamiento.ts` (`cargarComportamiento`, `parseAcciones`), que falla al arrancar si falta una sección de `acciones.md` o el hueco `{perfil}` de `base.md`. Se leen con `fs` desde `process.cwd()` y `next.config.mjs` los incluye en la imagen con `outputFileTracingIncludes`. Los ejemplos SVG de la guía de dibujo siguen en TypeScript. `tests/core/agent/prompts.test.ts` guarda instantáneas del prompt armado: un cambio de texto las actualiza a propósito.
+Los textos viven en `src/core/agent/comportamiento/*.md` y son la fuente de verdad de su redacción: esta sección fija qué archivo aporta cada parte, sus huecos y cómo se arma, no copia el texto (se editan como notas y el diff de un cambio de tono se lee en el `.md`). Los carga `src/core/agent/comportamiento.ts` (`cargarComportamiento`, `parseAcciones`), que falla al arrancar si falta una sección de `acciones.md` o el hueco `{perfil}` de `base.md`. Se leen con `fs` desde `process.cwd()` y `next.config.mjs` los incluye en la imagen con `outputFileTracingIncludes`. La guía de dibujo y sus ejemplos SVG se retiran con `dibujo.md` (S33); `lienzo.md` la reemplaza y solo fija el contrato del lienzo. `tests/core/agent/prompts.test.ts` guarda instantáneas del prompt armado: un cambio de texto las actualiza a propósito.
 
 Los huecos `{nombre}` se rellenan en una sola pasada; el valor insertado no se vuelve a escanear.
 
@@ -546,7 +571,7 @@ Ticket 031. En cada turno, después del autosave del usuario (§9.3 paso 2) y an
 | `reply` | hilo completo + texto de `## reply` |
 | `apply` | comentario de sugerencia + texto de `## apply` || `chat` | mensaje del usuario |
 
-En `think` el modelo elige entre explicar, cuestionar, dibujar, sugerir o no hacer nada (de 0 a 2 comentarios y como máximo un dibujo). En `ask` la persona pide lo que quiera: el modelo puede editar, comentar o ambas cosas. Si la selección aparece varias veces en la nota, el servidor agrega a `<seleccion>` un fragmento de contexto alrededor del `range` para que el modelo pueda citar de forma única.
+En `think` el modelo elige entre explicar, cuestionar, dibujar, sugerir o no hacer nada (de 0 a 2 comentarios y como máximo un lienzo, `canvas`). En `ask` la persona pide lo que quiera: el modelo puede editar, comentar o ambas cosas. Si la selección aparece varias veces en la nota, el servidor agrega a `<seleccion>` un fragmento de contexto alrededor del `range` para que el modelo pueda citar de forma única.
 
 ## 9. Flujo de commits
 
@@ -600,34 +625,35 @@ export async function runTurn(opts: {
 - Al vencer, el servidor reancla comentarios y dibujos contra el texto nuevo, actualiza `comments.json`/`drawings.json` si cambió algún ancla o estado, y hace un commit del usuario con todo junto.
 - El temporizador también se dispara al apagar el servidor (`SIGINT`/`SIGTERM`).
 - Gancho `NotesRepo.onUserCommit(listener)` (ticket 038): tras cada commit **del temporizador** (no el de `close()`, el paso 2 de 9.3 ni el de antes de revertir), avisa una vez por nota del commit que siga en disco con `UserCommit { notePath, sha, diff }`; `diff` es el patch de `git show` del `.md` solo, sin `.meta/`. Devuelve la baja. Los oyentes corren fuera de la cola del repo; si uno lanza, se registra y el autosave sigue. `NotesRepo.turnInProgress()` dice si alguien tiene el mutex de turno.
+- **Disparo rápido (ticket 060).** `NotesRepo.onUserIdle(listener)` avisa `{ notePath, diff }` 6 s después del último `PUT /api/note` de esa nota. El diff es contra el texto que el buddy vio la última vez (en memoria; la primera vez, contra el último commit). El buddy se suscribe a `onUserIdle`, no a `onUserCommit`. El autosave a git sigue con su temporizador de 30 s; las reglas de silencio de abajo no cambian.
 
 **Proactividad (buddy, ticket 038).** `src/server/buddy.ts`:
 
 ```ts
-export type BuddyTrigger = { notePath: string; sha: string; diff: string };
+export type BuddyTrigger = { notePath: string; diff: string };
 export function startBuddy(deps: {
   repo: NotesRepo;
   router: () => DecisionRouter | null; // se llama en cada aviso; null = sin router (§16)
   runThink: (req: Extract<TurnRequest, { action: "think" }>) => Promise<void>;
   publish?: (notePath: string, event: BuddyEvent) => void; // default: el canal del proceso
   now?: () => number; log?: typeof log;
-}): { onUserCommit(trigger: BuddyTrigger): void; stop(): void };
+}): { onUserIdle(trigger: BuddyTrigger): void; stop(): void };
 ```
 
-`startBuddy` se suscribe a `repo.onUserCommit`; `onUserCommit` no bloquea (procesa en segundo plano y sus fallos solo van al log). Reglas en orden; la primera que aplica calla con esa razón:
+`startBuddy` se suscribe a `repo.onUserIdle`; `onUserIdle` no bloquea (procesa en segundo plano y sus fallos solo van al log). Reglas en orden; la primera que aplica calla con esa razón:
 
 1. `repo.turnInProgress()`: «hay un turno en curso».
 2. El diff tiene menos de 40 caracteres cambiados (suma de las líneas `+` y `-` de los hunks, sin el prefijo): «cambio pequeño (N caracteres)».
 3. Hubo una intervención proactiva en esa nota hace menos de 10 minutos: «enfriamiento de N min». Es la constante `BUDDY_COOLDOWN_MINUTES = 10` (S32), no una opción de config. La marca se pone al decidir intervenir; con router se vuelve a mirar tras su respuesta, así que dos avisos simultáneos de una nota intervienen una vez.
 
-Si no calla, depende de si hay router:
+Pasadas las reglas, el buddy publica `buddy.reading { type, notePath }` antes de decidir, con o sin router, y antes de `turn.start` (§6). Si no calla, depende de si hay router:
 
 - **Sin router:** `runThink({ action: "think", path, selection? })`, sin `hint`. El modelo decide si comenta o se calla. No se registra decisión.
 - **Con router:** el router (§16) dice no, o lanza (`<router>: <mensaje>`; S22): calla con esa razón. Dice que sí: `runThink({ action: "think", path, hint: decision.how, selection? })`, y la decisión se registra (§5.4b).
 
 `selection` es el bloque de líneas agregadas más largo del diff (sin espacios en los bordes, máx. 4000 caracteres), anclado a la ocurrencia en el texto actual más cercana a la línea que da el hunk; si ya no está en la nota, va sin `selection` (nota completa). Con router, al router le llegan el diff, `.notes-app/persona.md` y `<carpeta>/.maca/memoria.md` (vacíos si faltan).
 
-Con router, cada aviso publica `buddy.decision` `{ type, notePath, intervene, how, confidence, reason }` (`BuddyDecisionEventSchema`, sin `turnId`), también cuando calla. En el servidor, `ensureBuddy(context)` arranca un buddy por contexto (lo llaman `PUT /api/note` y `GET /api/buddy/events`) y resuelve `routerFromConfig` con la config vigente en cada aviso (sin router configurado, `null`); `runThink` es `runProactiveThink` (`src/server/turns.ts`): las mismas validaciones y modelo que `POST /api/turn`, sin `AbortSignal`, con los eventos del turno publicados en el canal de la nota. Si entre la decisión y el turno empezó otro, `runTurn` lanza `turn_in_progress` y el buddy solo lo registra.
+Con router, cada aviso publica `buddy.decision` `{ type, notePath, intervene, how, confidence, reason }` (`BuddyDecisionEventSchema`, sin `turnId`), también cuando calla. En el servidor, `ensureBuddy(context)` arranca un buddy por contexto (lo llaman `PUT /api/note` y `GET /api/buddy/events`) y resuelve `routerFromConfig` con la config vigente en cada aviso (sin router configurado, o `kind: "haiku"` sin proveedor `claude-code`, `null`); `runThink` es `runProactiveThink` (`src/server/turns.ts`): las mismas validaciones y modelo que `POST /api/turn`, sin `AbortSignal`, con los eventos del turno publicados en el canal de la nota. Si entre la decisión y el turno empezó otro, `runTurn` lanza `turn_in_progress` y el buddy solo lo registra.
 
 `GET /api/buddy/events?path=` → SSE (`BuddyEventSchema` = `buddy.decision` o los eventos de §6 de los turnos del buddy) mientras la conexión siga abierta; 400 si la ruta no es una nota. Envía `: ping` cada 25 s. El canal vive en memoria del proceso (`buddyHub()`); lo que pasa sin nadie escuchando se pierde (el commit queda en el historial).
 
@@ -734,6 +760,8 @@ anchor = { exact: q, prefix: T.slice(max(0, from-32), from), suffix: T.slice(to,
 
 ## 11. Dibujos y sanitizado de SVG
 
+Los lienzos nuevos son HTML o markdown (S33): no pasan por la sanitización de SVG. Este capítulo rige los lienzos `svg` ya guardados y cualquier SVG que llegue a la app, que siempre se sanitiza antes de guardarse o mostrarse.
+
 ### 11.1 Sanitizado (`src/core/svg-sanitize.ts`)
 
 Se aplica **antes** de guardar y otra vez **antes** de servir (defensa en profundidad):
@@ -748,16 +776,32 @@ Se aplica **antes** de guardar y otra vez **antes** de servir (defensa en profun
    - Los atributos heredables (`stroke`, `stroke-width`, `stroke-linecap`, `stroke-linejoin`, `fill`, `font-size`, `text-anchor`) de `svg` y `g` se copian a cada elemento dibujable que no los trae (gana el ancestro más cercano), antes de las reglas de color. Así el SVG guardado y cada `drawing.element` se ven igual aunque el cliente solo inserte los elementos (ticket 025).
 3. Si no queda ningún elemento dibujable, error `empty_drawing`.
 
-### 11.1b Revisión de composición (`src/core/svg-layout.ts`, ticket 025)
+### 11.1b Revisión de composición (retirada, S33)
 
-Tras sanitizar, la herramienta `draw` corre `checkLayout(svg)`, que estima la caja de cada texto (ancho `0.58 × font-size × letras`) y reporta `text_overlap`, `out_of_bounds` (más de 2 px fuera de `640 × H`), `text_over_stroke` (una línea o un círculo cruza un texto) y `too_sparse` (menos de 4 elementos). Si hay problemas, `draw` falla con el código `layout_issues` y el texto de `layoutFeedback`, sin guardar nada, hasta 2 veces por turno (`TurnState.layoutRejections`); al tercer intento acepta el dibujo. `systemPrompt` agrega `DRAWING_GUIDE` (reglas de espacio y dos ejemplos) en los juegos `comment` y `write`.
+`src/core/svg-layout.ts` (ticket 025) ya no se aplica a lo nuevo: no hay herramienta que cree SVG. Los dibujos `svg` viejos se leen tal cual. La implementación se retira en el ticket 061.
 
-### 11.2 Guardado y animación
+### 11.2 Guardado y animación (solo `svg`, S33)
+
+Lo de esta sección aplica a los lienzos `svg`. Los `html` y `md` no tienen trazos que animar.
 
 - Se guarda en `.meta/drawings/<id>.svg` y se agrega a `drawings.json` con su ancla.
 - En el cliente, el SVG se inserta como widget de bloque de CodeMirror debajo del párrafo anclado. Cada elemento se anima con `stroke-dasharray`/`stroke-dashoffset` usando `getTotalLength()`, en orden de documento, ~400 ms por elemento. `text` aparece con opacidad.
 - Si el usuario prefiere menos movimiento (`prefers-reduced-motion`), se muestra completo sin animar.
 - Un dibujo cuyo ancla queda huérfana se muestra al final de la nota en una sección "Dibujos sin lugar".
+
+### 11.3 Lienzo HTML y markdown (S33, ticket 061)
+
+- `format: "md"` se muestra con el renderizador sanitizado de la vista previa (§13).
+- `format: "html"` se muestra solo dentro de un `<iframe sandbox="allow-scripts" srcdoc=…>`, sin `allow-same-origin` ni `allow-top-navigation`, ni formularios ni ventanas emergentes. Al `srcdoc` se le antepone:
+
+```html
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:">
+```
+
+- El HTML nunca se inserta en el DOM de Maca.
+- La altura llega por `postMessage({ type: "maca:altura", alto })`. El padre acepta solo mensajes cuyo `event.source` sea ese iframe, y limita el alto a 4000 px. Un mensaje de otra fuente se ignora.
+- Los comentarios (`HiloComentario`) muestran su cuerpo como markdown con el mismo renderizador sanitizado.
+- Sin reglas de estilo. `lienzo.md` (§8) fija solo el contrato: documento autocontenido, sin red (todo pedido externo falla), ocupa el 100 % del ancho, y usa `prefers-color-scheme` si le importa el tema.
 
 ## 12. Proveedores de modelos y autenticación
 
@@ -1062,8 +1106,9 @@ Los puntos abiertos se respondieron con el SDK real; el detalle y la salida lite
 - Los mensajes de error de proveedores se registran sin headers ni cuerpo de la petición.
 - El servidor escucha solo en `127.0.0.1` por defecto (en el host, `pnpm start` y `pnpm dev` pasan `-H 127.0.0.1`; `next start` sin `-H` escucharía en todas las interfaces); en Docker escucha en `0.0.0.0` dentro del contenedor, pero `docker-compose.yml` publica el puerto solo en `127.0.0.1:3000`. Exponerlo a la red es fuera del MVP (no hay autenticación).
 - **Acceso remoto por Tailscale (S32).** La única forma soportada de usar Maca desde otro dispositivo es `tailscale serve --bg 3000`, que publica `127.0.0.1:3000` solo dentro de tu tailnet con HTTPS. Nunca `tailscale funnel` ni `-H 0.0.0.0`: Maca no tiene autenticación. Desde otra máquina del tailnet, el MCP de §17 corre allí con `MACA_URL=https://<máquina>.<tailnet>.ts.net`.
-- SVG sanitizado al guardar y al servir (sección 11).
-- El markdown de la vista previa se renderiza sin HTML crudo, con una sola excepción: `<u>…</u>` (subrayado, ticket 023). El HTML se parsea con `rehype-raw` y pasa por `rehype-sanitize` con una lista blanca que solo agrega `u` a los elementos del markdown; ningún atributo de HTML crudo sobrevive. `img` se quita del esquema (ni HTML ni `![](url)`): una imagen externa haría una petición de red al abrir la nota.
+- Todo SVG de la IA se sanitiza al guardar y al servir (sección 11).
+- **Lienzo HTML (S33, ticket 061).** El HTML de la IA se muestra solo dentro del iframe aislado de §11.3: `sandbox="allow-scripts"`, sin `allow-same-origin` ni `allow-top-navigation`, con CSP sin red. Nunca se inserta en el DOM de Maca.
+- El markdown de la vista previa se renderiza sin HTML crudo, con estas excepciones: `<u>…</u>` (subrayado, ticket 023) y, con el `style` exacto de la paleta fija de `src/app/(ui)/paleta-texto.ts`, `<mark style="background-color:#RRGGBB">` y `<span style="color:#RRGGBB">` (S35, ticket 062). Cualquier otro `style` se descarta. El HTML se parsea con `rehype-raw` y pasa por `rehype-sanitize` con una lista blanca que agrega `u`, `mark` y `span` a los elementos del markdown; ningún otro atributo de HTML crudo sobrevive. `img` se quita del esquema (ni HTML ni `![](url)`): una imagen externa haría una petición de red al abrir la nota.
 - Rutas validadas contra traversal (`..`, rutas absolutas, symlinks que salgan del repo: se resuelve `realpath` y se exige que quede dentro de `MACA_VAULT_DIR`).
 
 ## 14. Plan de pruebas
@@ -1082,10 +1127,13 @@ Vitest para núcleo y API (repos git temporales reales, sin mocks de git). El mo
 | AC5 | Edición de IA = un commit con autor de IA y solo líneas cambiadas | Modelo simulado con un `replace` en un turno `ask` → exactamente 1 commit nuevo, autor `ai@local`, `git diff --numstat` muestra solo la línea tocada | API |
 | AC6 | Revertir deja la nota como antes sin perder ediciones posteriores en otras partes | Commit IA en párrafo A → usuario edita párrafo C → revert → A como antes, C conservado. Variante con conflicto → 409 y repo limpio | API |
 | AC7 | `replace` con texto ausente o repetido falla sin tocar el archivo | `edit-ops.test.ts`: 0 y 2 ocurrencias → error, contenido idéntico. API: turno cuyo único `replace` falla → `noop`, sin commit | Núcleo + API |
-| AC8 | "Dibuja" muestra SVG animado y lo guarda en `drawings/` | API: turno `draw` → archivo en `.meta/drawings/`, entrada en `drawings.json`, eventos `drawing.element` en orden. E2E: los `path` tienen `stroke-dashoffset` animado | API + E2E |
+| AC8 | "Dibuja" muestra un lienzo cuyo script corre (S33, ticket 061) | API: turno con `canvas` → archivo en `.meta/drawings/` con extensión `.html` y entrada en `drawings.json` con `format: "html"`. E2E: pedir «dibuja» con el modelo simulado → el texto que cambia el script aparece dentro del iframe | API + E2E |
 | AC9 | SVG con `<script>` u `onload` se sanitiza al guardar y mostrar | `svg-sanitize.test.ts` con corpus de vectores (`script`, `onload`, `foreignObject`, `href="javascript:"`, `use`, `style`, entidades) → ninguno sobrevive. API: el archivo guardado no los contiene; `GET` los vuelve a sanitizar aunque se escriban a mano en disco | Núcleo + API |
 | AC10 | Mismo flujo con modelo en la nube y Ollama sin tocar código | Prueba parametrizada sobre el registro: un proveedor `openai-compatible` y uno `ollama` resuelven a modelos válidos y el mismo turno simulado pasa por ambos caminos. Prueba real opcional con Ollama marcada `@ollama` (se corre a mano o en una máquina con Ollama) | Núcleo + manual |
 | AC11 | Keys fuera del repo de notas y de logs | Con un proveedor `openai-compatible` cuyo `apiKeyEnv` vale `sk-test-SENTINEL`: correr turnos (incluido uno que falla en el proveedor) y buscar `SENTINEL` en todo el repo de notas (incluido `.git`), en la salida capturada del logger y en respuestas de la API → 0 apariciones. `PUT /api/config` con `apiKey` → 400 | API |
+| AC12 | El lienzo HTML no obtiene acceso a Maca (S33) | Script del lienzo que intenta `fetch`, leer `parent.document` y `document.cookie` no logra ninguno. E2E: el iframe no tiene `allow-same-origin` y el CSP está en el `srcdoc`. Un `postMessage` de altura que no viene del iframe se ignora | Núcleo + E2E |
+| AC13 | Haiku decide, el tope de modelo se respeta y `buddy.reading` va antes del turno (S34) | Router falso y reloj falso: 6 s sin escribir disparan el aviso; escribir a los 5 s lo pospone; el autosave a git sigue en 30 s. `haikuRouter` con motor falso: salida válida → decisión con `model`; inválida o error → calla con razón. Con `maxModel: "sonnet"` y `model: "opus"` → `claude/claude-sonnet-5-5` y decisión `tope: sonnet`. `buddy.reading` se publica antes de `turn.start` y no se publica si calla por las reglas de silencio. E2E: el control de Ajustes a Opus muestra la advertencia y guarda `router.maxModel: "opus"` | API + E2E |
+| AC14 | Editor visual sin barra fija (S35) | `formato-editor`: aplicar y quitar cada formato produce la sintaxis de §2; aplicar color dos veces reemplaza el color. Con el cursor fuera, `**hola**` se ve sin asteriscos. El sanitizador acepta `<span style="color:#…">` de la paleta y descarta `style="color:red;position:fixed"` y `<script>`. Las pruebas de anclaje de comentarios siguen en verde sin cambios. E2E: seleccionar texto, «Subrayado» y «Color» guardan `<u>` y `<span style="color:…">` en el `.md`; no hay barra de formato fija | Núcleo + E2E |
 
 ### 14.2 Otras pruebas del núcleo
 
@@ -1132,7 +1180,7 @@ Orden propuesto. El núcleo va primero y en serie (regla de `CLAUDE.md`); la int
 | 020 | Parámetros de generación y razonamiento: esquemas, `generation.ts`, `turn.ts`, evento `reasoning.delta` | Sonnet (toca el ejecutor del agente) | — | 022 |
 | 021 | UI: «Ajustes» de la app (modelo, esfuerzo de razonamiento, avanzado) y razonamiento visible | Sonnet | 020 | 023 |
 | 022 | Comandos de formato Markdown puros sobre `EditorState` | Haiku | — | 020 |
-| 023 | UI: barra de formato, atajos, títulos con tamaño en el editor y `<u>` en la vista previa | Sonnet | 022 | 021 |
+| 023 | UI: barra de formato (retirada en 062, S35), atajos, títulos con tamaño en el editor y `<u>` en la vista previa | Sonnet | 022 | 021 |
 
 La interfaz (011–015) sigue `docs/diseno/guia-febacode.md`.
 
@@ -1180,15 +1228,27 @@ La interfaz (011–015) sigue `docs/diseno/guia-febacode.md`.
 
 ## 16. Router del buddy
 
-`src/core/router/` es un portero opcional: decide si Maca interviene tras un cambio guardado. Sin router, el buddy corre `think` y el modelo decide si comenta (S32). Cuándo se llama y qué pasa después lo decide el buddy (§9.4, ticket 038): solo tras un commit del temporizador de autosave, sin turno en curso, con 40 caracteres cambiados o más y fuera del enfriamiento de 10 minutos por nota. Con router y decisión de intervenir, el buddy corre un turno `think` con `hint: how`.
+`src/core/router/` es un portero: decide si Maca interviene tras una pausa de escritura. Sin router (`kind: "off"`), el buddy corre `think` y el modelo decide si comenta (S32). Con router y decisión de intervenir, el buddy corre un turno `think` con `hint: how` y con el modelo que el portero elige. Cuándo se llama y qué pasa después lo decide el buddy (§9.4): 6 s sin escribir (`onUserIdle`), sin turno en curso, con 40 caracteres cambiados o más y fuera del enfriamiento de 10 minutos por nota.
 
-- **Interfaz.** `DecisionRouter { name, decide(input, signal?) }` con `RouterInput { diff, persona, memoria, notePath }` y `RouterDecision { intervene, how, confidence, route, reason, raw? }`. `how` es `explicar | cuestionar | dibujar | sugerir | callar`.
-- **Implementaciones.** `layaRouter` (key opcional) y `jevRouter` (key obligatoria) comparten cliente HTTP: `POST {url}/v1/systemone` con `{ state, questions }` y `Authorization: Bearer <key>` solo si hay clave. Esquemas de petición y respuesta en `docs/router/laya-spike.md` §6. El cliente de Jev sigue el protocolo documentado y solo se probó con `fetch` falso (el spike no tuvo clave real). `state` sale de `buildState` (diff recortado conservando el inicio, máx. 6000 caracteres, más persona y memoria). `questions` sale de `buddyQuestions()` (`intervenir`: `noul`; `como`: `choice`).
-- **Respuesta validada con Zod.** `{ answers: { intervenir: { type: "noul", noul, ... }, como: { type: "choice", choice, probabilities, answer_confidence?, abstain?, route?, prediction_set? } } }`. El encoder de `laya-serve` no devuelve `abstain`, `route` ni `prediction_set`: son opcionales.
-- **Silencio por defecto.** Error de red, HTTP no 2xx, JSON o esquema inválido, `timeoutMs` vencido (default 3000), `abstain: true` o `route: "review"` (en cualquiera de las dos respuestas) dan `intervene: false`, `how: "callar"` y un `reason` explicativo.
-- **Regla de decisión.** `intervene` es true solo si `como.choice` es una de las cinco claves y no es `callar`, **y** `como.answer_confidence >= threshold` (default 0.6), **y** no hay `abstain` ni `route: "review"`. Sin `answer_confidence`, calla. `noul` de `intervenir` queda en `confidence` como señal secundaria, sin umbral: el encoder no la separa en frío (spike 035). El umbral es un punto de partida conservador, no está calibrado.
-- **Config.** `AppConfig.router = { kind: "off" | "laya" | "jev" (default "off"), threshold: 0.5–0.99 (default 0.6), timeoutMs? }`. URL y key salen de `MACA_ROUTER_URL` y `MACA_ROUTER_KEY`, nunca del config. `routerFromConfig` devuelve `null` si está apagado, falta la URL, o falta la key con `jev`. El router solo se configura en `config.json`; la interfaz no lo ofrece (ticket 055).
-- **Proactividad.** No hay `AppConfig.buddy` (S32): el buddy está siempre activo y el enfriamiento de 10 minutos por nota es una constante. Las decisiones llegan a la interfaz por `GET /api/buddy/events?path=` (§9.4).
+- **Default (S34).** `kind: "haiku"`: el portero es Haiku. Un `config.json` existente no se reescribe: si ya trae `router.kind`, ese valor manda; si no trae `router`, aplica el default. Para apagarlo: `"router": { "kind": "off" }` en `config.json`.
+- **Interfaz.** `DecisionRouter { name, decide(input, signal?) }` con `RouterInput { diff, persona, memoria, notePath }` y `RouterDecision { intervene, how, confidence, route, reason, raw?, model? }`. `how` es `explicar | cuestionar | dibujar | sugerir | callar` (`dibujar` significa crear un lienzo, S33). `model` es `haiku | sonnet | opus` y lo llena `haikuRouter`; `route` solo lo llenan laya y jev.
+- **haikuRouter.** Usa el proveedor `claude-code` de la config con el modelo `claude-haiku-5-5`, sin herramientas, y valida la salida con Zod:
+
+  ```ts
+  { intervene: boolean, how: BuddyHow, model: "haiku" | "sonnet" | "opus", confidence: number (0..1), reason: string (1..300) }
+  ```
+
+  Sin proveedor `claude-code`, `routerFromConfig` devuelve `null` (el buddy cae al modo sin router). No necesita `MACA_ROUTER_URL`. Salida inválida o error → `intervene: false`, `how: "callar"` y un `reason` explicativo.
+- **Prompt.** `src/core/router/portero.md`. Cuándo intervenir: preguntas o pedidos escritos a Maca en la nota siempre intervienen; cambios de tipeo, listas sin terminar o texto en curso, callar. Cuándo escalar: haiku para respuestas cortas o simples; sonnet por defecto; opus si y solo si la tarea de verdad lo amerita (razonamiento largo de varios pasos, matemática o técnica difícil donde sonnet probablemente falle) y el tope lo permite. Ante la duda, sonnet. El prompt recibe el tope y el portero no lo pasa.
+- **Tope (`maxModel`).** `RouterConfig.maxModel: "haiku" | "sonnet" | "opus"`, default `"sonnet"`. Si el portero devuelve un modelo por encima del tope, se usa el tope y la decisión registra la razón `tope: <modelo>`.
+- **Modelo del turno.** El turno `think` usa `claude/claude-haiku-5-5`, `claude/claude-sonnet-5-5` o `claude/claude-opus-5-5` según `model`; sin `model`, el modelo de siempre. `runThink` recibe el `ModelRef` aparte del `TurnRequest` (la API pública no cambia).
+- **Interfaz (S34).** Ajustes, pestaña Modelo: «Modelo más inteligente que Maca puede usar sola», un control deslizante de tres niveles (Haiku · Sonnet · Opus) que muestra el nivel como un termómetro. Al elegir Opus aparece la advertencia «Opus gasta mucha más cuota de tu suscripción. Maca solo lo usará cuando la tarea de verdad lo amerite.». El control guarda `router.maxModel` con `PUT /api/config`. Es el único control del router en la interfaz; `kind` sigue solo en `config.json`.
+- **Otras implementaciones (laya y jev).** `layaRouter` (key opcional) y `jevRouter` (key obligatoria) comparten cliente HTTP: `POST {url}/v1/systemone` con `{ state, questions }` y `Authorization: Bearer <key>` solo si hay clave. Esquemas de petición y respuesta en `docs/router/laya-spike.md` §6. El cliente de Jev sigue el protocolo documentado y solo se probó con `fetch` falso (el spike no tuvo clave real). `state` sale de `buildState` (diff recortado conservando el inicio, máx. 6000 caracteres, más persona y memoria). `questions` sale de `buddyQuestions()` (`intervenir`: `noul`; `como`: `choice`).
+- **Respuesta validada con Zod (laya y jev).** `{ answers: { intervenir: { type: "noul", noul, ... }, como: { type: "choice", choice, probabilities, answer_confidence?, abstain?, route?, prediction_set? } } }`. El encoder de `laya-serve` no devuelve `abstain`, `route` ni `prediction_set`: son opcionales.
+- **Silencio por defecto (laya y jev).** Error de red, HTTP no 2xx, JSON o esquema inválido, `timeoutMs` vencido (default 3000), `abstain: true` o `route: "review"` (en cualquiera de las dos respuestas) dan `intervene: false`, `how: "callar"` y un `reason` explicativo.
+- **Regla de decisión (laya y jev).** `intervene` es true solo si `como.choice` es una de las cinco claves y no es `callar`, **y** `como.answer_confidence >= threshold` (default 0.6), **y** no hay `abstain` ni `route: "review"`. Sin `answer_confidence`, calla. `noul` de `intervenir` queda en `confidence` como señal secundaria, sin umbral. El umbral es un punto de partida conservador, no está calibrado. Con haiku, `intervene` es la salida validada tal cual; `threshold` no aplica.
+- **Config.** `AppConfig.router = { kind: "off" | "haiku" | "laya" | "jev" (default "haiku"), maxModel (default "sonnet"), threshold: 0.5–0.99 (default 0.6), timeoutMs? }`. URL y key de laya y jev salen de `MACA_ROUTER_URL` y `MACA_ROUTER_KEY`, nunca del config. `routerFromConfig` devuelve `null` si está apagado, si `haiku` no tiene proveedor `claude-code`, si falta la URL (laya, jev), o si falta la key con `jev`. `kind` se configura solo en `config.json`.
+- **Proactividad.** No hay `AppConfig.buddy` (S32): el buddy está siempre activo y el enfriamiento de 10 minutos por nota es una constante. Con router, el buddy publica `buddy.reading` antes de decidir (§6). Las decisiones llegan a la interfaz por `GET /api/buddy/events?path=` (§9.4).
 - **Secretos.** La key no sale en logs, en `reason` ni en `raw` (`redact`).
 
 ## 17. MCP externo

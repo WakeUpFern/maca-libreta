@@ -1,6 +1,6 @@
 # 060 — Haiku como portero y buddy rápido
 
-**Estado:** pendiente (después de 059)
+**Estado:** integrado (3d1286d)
 **Modelo asignado:** sonnet (router nuevo, buddy, repo y un evento de UI conectados)
 **Historial:** —
 **Decisión:** Fernando, 2026-12-04: Haiku decide si Maca responde y con qué modelo (Sonnet por defecto). Puede escalar a Opus solo si la persona lo permite en Ajustes (por defecto el tope es Sonnet) y, aun así, solo si la tarea de verdad lo amerita. Sus decisiones son el dataset para entrenar a Laya después.

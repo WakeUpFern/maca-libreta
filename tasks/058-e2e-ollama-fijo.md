@@ -1,8 +1,8 @@
 # 058 — e2e de Ollama sin depender del PATH
 
-**Estado:** pendiente
+**Estado:** aprobado
 **Modelo asignado:** haiku (una prueba, cambio local)
-**Historial:** —
+**Historial:** haiku, intento 1: PASS, aprobado.
 
 ## Objetivo
 

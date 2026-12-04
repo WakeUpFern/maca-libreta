@@ -160,6 +160,17 @@ async function prepararConfig(request: APIRequestContext) {
   };
 }
 
+/** Deja a Ollama como modelo global (exista o no `claude` en el PATH) y devuelve cómo restaurar la config. */
+async function prepararOllama(request: APIRequestContext) {
+  const original = await (await request.get("/api/config")).json();
+  const respuesta = await request.put("/api/config", { data: { ...original, defaultModel: { provider: "ollama", model: "qwen3" } } });
+  expect(respuesta.ok(), await respuesta.text()).toBe(true);
+  return async () => {
+    const restaurada = await request.put("/api/config", { data: original });
+    expect(restaurada.ok()).toBe(true);
+  };
+}
+
 const dialogoApp = (page: Page) => page.getByRole("dialog", { name: "Ajustes", exact: true });
 
 test("Ajustes de la app guarda esfuerzo Alto y temperatura 0.6 en config.json", async ({ page, request }) => {
@@ -250,18 +261,23 @@ test("un presupuesto personalizado mayor que el máximo muestra el error y no gu
   }
 });
 
-test("con Ollama el esfuerzo queda deshabilitado y el diálogo se cierra con Escape devolviendo el foco", async ({ page }) => {
-  await page.goto("/");
-  const entrada = page.getByRole("button", { name: "Ajustes de la app" });
-  await entrada.focus();
-  await page.keyboard.press("Enter");
-  const dialogo = dialogoApp(page);
-  await expect(dialogo).toBeVisible();
-  await expect(dialogo.getByLabel("Alto", { exact: true })).toBeDisabled();
-  await expect(dialogo.getByText("Ollama no admite razonamiento configurable todavía")).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(dialogo).toBeHidden();
-  await expect(entrada).toBeFocused();
+test("con Ollama el esfuerzo queda deshabilitado y el diálogo se cierra con Escape devolviendo el foco", async ({ page, request }) => {
+  const restaurar = await prepararOllama(request);
+  try {
+    await page.goto("/");
+    const entrada = page.getByRole("button", { name: "Ajustes de la app" });
+    await entrada.focus();
+    await page.keyboard.press("Enter");
+    const dialogo = dialogoApp(page);
+    await expect(dialogo).toBeVisible();
+    await expect(dialogo.getByLabel("Alto", { exact: true })).toBeDisabled();
+    await expect(dialogo.getByText("Ollama no admite razonamiento configurable todavía")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialogo).toBeHidden();
+    await expect(entrada).toBeFocused();
+  } finally {
+    await restaurar();
+  }
 });
 
 for (const ancho of [390, 1024, 1280]) {
